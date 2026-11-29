@@ -1,5 +1,11 @@
 # Project log
 
+## 2026-11-29: Active T3 Antigravity instance tracking
+
+- Switching to a new T3 `antigravity` provider instance left the display reading a stale legacy `acp_token.json` from the disabled first instance because `agy 1.5.20` stores `antigravity-oauth-token` under `sha256(instanceId)` without OAuth client credentials.
+- Updated `service/aimon/sources/antigravity.py` and `service/aimon/sources/cpamc.py` (`ab6b906`) so both Proxy (`"direct": "t3"`, ignoring CPAMC Antigravity auth files) and Console resolve only enabled T3 `antigravity` instances, prefer `antigravity-oauth-token` without attempting OAuth refresh, omit Antigrav cleanly when all instances are disabled, and align `USER_AGENT` (`antigravity/hub/2.34.0 windows/amd64`) so Console also receives 7d alongside 5h.
+- Verified with 32/32 targeted Antigravity + Proxy freshness tests (full suite 108/111; 3 pre-existing `T3LimitsTests` fixture errors from `f16e5bb` untouched), live service restart, `/healthz`, `/v1/status`, and display capture `build/check-active-antigrav.png`. Owner decision: stay on one active T3 Antigravity provider at a time and switch manually when exhausted.
+
 ## 2026-11-29: One launcher for AI Usage Monitor
 
 - The tray could start a standalone monitor, leaving Task Scheduler to attempt a duplicate start every five minutes. The second process hit `WinError 10048` on port 8797. Both paths now use the scheduled task when installed (`00a7e46`).

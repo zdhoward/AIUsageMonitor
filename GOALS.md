@@ -1,5 +1,9 @@
 # Accepted display decisions
 
+## Owner answers (2026-11-29)
+
+- Antigravity stays direct via T3 Code's active `agy` provider (never CPAMC). Keep one Antigravity provider active at a time in T3 and switch manually when quota runs out; the display automatically tracks whichever Antigravity instance is enabled (reading `antigravity-oauth-token` without OAuth refresh; both Proxy and Console show 5h and 7d).
+
 ## Owner answers (2026-11-27)
 
 - Console Antigrav card stays as is (T3's stored Google login, 5h-only); Proxy home page remains the CPAMC source (O9 closed).
