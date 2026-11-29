@@ -314,6 +314,7 @@ class CpamcSource:
         self.t3_home = t3_home or Path.home() / ".t3"
         self._direct_tokens: dict = {}  # synthetic auth_index -> T3 Token (or None when signed out)
         self._direct_access: dict = {}  # synthetic auth_index -> (access token, expiry epoch s)
+        self._direct_sigs: dict = {}    # synthetic auth_index -> credential-free token signature
         self._accounts: list[dict] = []
         self._live: dict = {}
         self._live_at: dict = {}
@@ -340,7 +341,13 @@ class CpamcSource:
             if prof.get("direct") != "t3":
                 continue
             choice = antigravity.discover_token(self.t3_home)
+            if choice.reason == antigravity.DISABLED_REASON:
+                continue
             idx = "t3:" + (choice.profile or "signed-out")
+            sig = antigravity.token_signature(choice.token)
+            if sig is not None and sig != self._direct_sigs.get(idx) and not (self._live.get(idx) or {}).get("probe_ok"):
+                self._live_at.pop(idx, None)
+            self._direct_sigs[idx] = sig
             if choice.token is None:
                 log.warn("cpamc.direct_no_login", provider=prov, reason=choice.reason)
             self._direct_tokens[idx] = choice.token
@@ -356,10 +363,15 @@ class CpamcSource:
         token = self._direct_tokens.get(idx)
         if token is None:
             return {"status_code": 401}  # signed out: the owner must sign in to T3's Antigravity
-        access, expires = self._direct_access.get(idx, (None, 0.0))
-        if not access or time.time() > expires - 60:
-            access, expires = antigravity.refresh_access_token(token, 10)
-            self._direct_access[idx] = (access, expires)
+        if token.access_token and not token.can_refresh:
+            if token.access_expires is not None and time.time() >= token.access_expires - 30:
+                return {"status_code": 0}
+            access = token.access_token
+        else:
+            access, expires = self._direct_access.get(idx, (None, 0.0))
+            if not access or time.time() > expires - 60:
+                access, expires = antigravity.refresh_access_token(token, 10)
+                self._direct_access[idx] = (access, expires)
         headers = {k: str(v).replace("$TOKEN$", access) for k, v in payload["header"].items()}
         data = payload.get("data")
         req = urllib.request.Request(payload["url"], data=data.encode() if data else None,
@@ -453,6 +465,9 @@ class CpamcSource:
         indices = {a.get("auth_index") for a in accounts if a.get("auth_index") and not a.get("disabled")}
         live = {idx: value for idx, value in self._live.items() if idx in indices}
         self._live_at = {idx: value for idx, value in self._live_at.items() if idx in indices}
+        self._direct_tokens = {idx: value for idx, value in self._direct_tokens.items() if idx in indices}
+        self._direct_access = {idx: value for idx, value in self._direct_access.items() if idx in indices}
+        self._direct_sigs = {idx: value for idx, value in self._direct_sigs.items() if idx in indices}
         for a in accounts:
             prof = self.profiles.get(a.get("provider"))
             idx = a.get("auth_index")

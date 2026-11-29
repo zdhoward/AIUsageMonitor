@@ -217,6 +217,161 @@ class AntigravityTests(unittest.TestCase):
                 accounts = reader.read(NOW + 10)
             self.assertEqual(next(a for a in accounts if a.name == "Antigrav").checked_at, NOW)
 
+    def _write_settings(self, home: Path, instances: dict) -> None:
+        (home / "userdata").mkdir(parents=True, exist_ok=True)
+        (home / "userdata" / "settings.json").write_text(
+            json.dumps({"providerInstances": instances}), encoding="utf-8"
+        )
+
+    def _write_oauth(self, home: Path, profile: str, access_token: str, expiry: str) -> None:
+        acp = home / "userdata" / "providers" / "antigravity" / profile / "antigravity-acp"
+        acp.mkdir(parents=True, exist_ok=True)
+        (acp / "antigravity-oauth-token").write_text(
+            json.dumps({
+                "auth_method": "consumer",
+                "id_token_email": "private-example@example.invalid",
+                "token": {
+                    "access_token": access_token,
+                    "token_type": "Bearer",
+                    "refresh_token": "secret-refresh-token",
+                    "expiry": expiry,
+                },
+            }),
+            encoding="utf-8",
+        )
+
+    def _write_legacy(self, home: Path, profile: str, refresh_token: str, project_id: str) -> None:
+        acp = home / "userdata" / "providers" / "antigravity" / profile / "antigravity-acp"
+        acp.mkdir(parents=True, exist_ok=True)
+        (acp / "acp_token.json").write_text(
+            json.dumps({
+                "client_id": "cid",
+                "client_secret": "csec",
+                "refresh_token": refresh_token,
+                "project_id": project_id,
+            }),
+            encoding="utf-8",
+        )
+
+    def test_discover_token_picks_enabled_hashed_oauth_profile_over_disabled_legacy(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self._write_settings(home, {
+                "antigravity": {"driver": "antigravity", "enabled": False},
+                "antigravity_2": {"driver": "antigravity", "enabled": True},
+            })
+            old_dir = antigravity.profile_dir_key("antigravity")
+            new_dir = antigravity.profile_dir_key("antigravity_2")
+            self._write_legacy(home, old_dir, "old-refresh", "old-proj")
+            self._write_oauth(home, old_dir, "old-access", "2026-11-29T15:00:00.1234567-05:00")
+            self._write_oauth(home, new_dir, "new-access", "2026-11-29T16:00:00.7654321-05:00")
+
+            choice = antigravity.discover_token(home)
+            self.assertEqual(choice.profile, new_dir)
+            self.assertIsNone(choice.reason)
+            assert choice.token is not None
+            self.assertEqual(choice.token.access_token, "new-access")
+            self.assertFalse(choice.token.can_refresh)
+            self.assertIsNotNone(choice.token.access_expires)
+            self.assertNotIn("private-example", str(choice))
+            self.assertNotIn("secret-refresh-token", str(choice))
+
+    def test_discover_token_prefers_oauth_token_over_legacy_in_same_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self._write_settings(home, {"antigravity": {"driver": "antigravity", "enabled": True}})
+            prof = antigravity.profile_dir_key("antigravity")
+            self._write_legacy(home, prof, "legacy-refresh", "proj")
+            self._write_oauth(home, prof, "fresh-oauth-access", iso(NOW + 3600))
+
+            choice = antigravity.discover_token(home)
+            self.assertEqual(choice.profile, prof)
+            assert choice.token is not None
+            self.assertEqual(choice.token.access_token, "fresh-oauth-access")
+            self.assertFalse(choice.token.can_refresh)
+
+    def test_discover_token_returns_disabled_when_all_instances_disabled(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self._write_settings(home, {
+                "antigravity": {"driver": "antigravity", "enabled": False},
+                "antigravity_2": {"driver": "antigravity", "enabled": False},
+            })
+            self._write_legacy(home, antigravity.profile_dir_key("antigravity"), "legacy-refresh", "proj")
+            self._write_oauth(home, antigravity.profile_dir_key("antigravity_2"), "oauth-access", iso(NOW + 3600))
+
+            choice = antigravity.discover_token(home)
+            self.assertIsNone(choice.token)
+            self.assertIsNone(choice.profile)
+            self.assertEqual(choice.reason, antigravity.DISABLED_REASON)
+
+    def test_reader_switches_immediately_hides_when_disabled_and_recovers_on_refresh(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            p1 = antigravity.profile_dir_key("antigravity")
+            p2 = antigravity.profile_dir_key("antigravity_2")
+            self._write_settings(home, {
+                "antigravity": {"driver": "antigravity", "enabled": True},
+                "antigravity_2": {"driver": "antigravity", "enabled": False},
+            })
+            self._write_oauth(home, p1, "tok-1", iso(NOW + 120))
+            self._write_oauth(home, p2, "tok-2", iso(NOW + 3600))
+
+            reader = antigravity.AntigravityReader(home, refresh_s=300, timeout_s=1)
+            models_a = {"gemini-4-neon": {"modelProvider": "MODEL_PROVIDER_GOOGLE", "quotaInfo": {"remainingFraction": 0.9}}}
+            models_b = {"gemini-4-neon": {"modelProvider": "MODEL_PROVIDER_GOOGLE", "quotaInfo": {"remainingFraction": 0.4}}}
+            seen_tokens: list[str] = []
+
+            def fake_models(_token, access, _timeout):
+                seen_tokens.append(access)
+                return models_a if access.startswith("tok-1") else models_b
+
+            with mock.patch.object(antigravity, "refresh_access_token", side_effect=AssertionError("must not refresh")), \
+                 mock.patch.object(antigravity, "fetch_models", side_effect=fake_models), \
+                 mock.patch.object(antigravity, "fetch_quota_summary", side_effect=antigravity.QuotaError("skip")):
+                # Initial read of active profile 1
+                a1 = reader.read(NOW)
+                self.assertEqual(round(a1[0].windows[0].used_percent, 1), 10.0)
+                self.assertEqual(seen_tokens, ["tok-1"])
+
+                # Switch enabled provider to profile 2 -> switches immediately within cadence
+                self._write_settings(home, {
+                    "antigravity": {"driver": "antigravity", "enabled": False},
+                    "antigravity_2": {"driver": "antigravity", "enabled": True},
+                })
+                a2 = reader.read(NOW + 5)
+                self.assertEqual(round(a2[0].windows[0].used_percent, 1), 60.0)
+                self.assertEqual(seen_tokens, ["tok-1", "tok-2"])
+
+                # Disable all Antigravity instances -> returns []
+                self._write_settings(home, {
+                    "antigravity": {"driver": "antigravity", "enabled": False},
+                    "antigravity_2": {"driver": "antigravity", "enabled": False},
+                })
+                self.assertEqual(reader.read(NOW + 10), [])
+
+                # Re-enable profile 1 with an already-expired oauth token -> placeholder, no refresh call
+                self._write_settings(home, {
+                    "antigravity": {"driver": "antigravity", "enabled": True},
+                    "antigravity_2": {"driver": "antigravity", "enabled": False},
+                })
+                expired = reader.read(NOW + 200)
+                self.assertEqual(expired[0].unavailable, antigravity.EXPIRED_REASON)
+                self.assertEqual(seen_tokens, ["tok-1", "tok-2"])
+
+                # When agy refreshes the oauth token on disk, recover immediately on next read
+                self._write_oauth(home, p1, "tok-1-fresh", iso(NOW + 3800))
+                recovered = reader.read(NOW + 205)
+                self.assertIsNone(recovered[0].unavailable)
+                self.assertEqual(round(recovered[0].windows[0].used_percent, 1), 10.0)
+                self.assertEqual(seen_tokens, ["tok-1", "tok-2", "tok-1-fresh"])
+
+                # Once valid, expired token after cadence keeps last-good checked_at without refresh_access_token
+                self._write_oauth(home, p1, "tok-1-expired", iso(NOW + 400))
+                stale = reader.read(NOW + 506)
+                self.assertEqual(stale[0].checked_at, NOW + 205)
+                self.assertEqual(round(stale[0].windows[0].used_percent, 1), 10.0)
+
 
 class AccountSelectionTests(unittest.TestCase):
     def test_cap_keeps_pinned_providers_over_duplicate_caches(self):

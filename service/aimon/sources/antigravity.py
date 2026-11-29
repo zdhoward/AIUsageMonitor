@@ -1,23 +1,26 @@
 """Read-only Antigravity (Gemini) quota probe using the stored T3 login.
 
-T3's provider status cache for the `antigravity` driver only carries the
-`3p-5h` / `3p-weekly` buckets, which are the Claude & GPT shared allowance - not
-Gemini. Gemini quota is available from the same read-only
-`v1internal:fetchAvailableModels` POST that T3 uses when its summary has no
-usable windows. `quotaInfo.remainingFraction` is a fraction REMAINING (not
-used), `weeklyQuotaInfo` is optional.
+T3's provider status cache for the `antigravity` driver no longer carries
+usable Gemini quota windows. Gemini quota is available from the same read-only
+`v1internal:fetchAvailableModels` and `v1internal:retrieveUserQuotaSummary`
+POSTs using the enabled T3 Antigravity instance's stored login.
+`quotaInfo.remainingFraction` is a fraction REMAINING (not used),
+`weeklyQuotaInfo` is optional.
 
 This module never writes T3/agy state, prints credentials, raw responses or
-request exception text. Tokens are refreshed in memory and reused until shortly
-before expiry. Polling is every five minutes on success and failure. On a failed
+request exception text. Legacy `acp_token.json` tokens are refreshed in memory;
+`agy`-managed `antigravity-oauth-token` access tokens are read directly without
+refreshing. Polling is every five minutes on success and failure. On a failed
 refresh the last good accounts are returned unchanged, keeping their original
 `checked_at` so the display ages them honestly.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -30,8 +33,13 @@ from ..models import Account, Window
 
 TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 QUOTA_ENDPOINTS = ("https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com")
-USER_AGENT = "antigravity/hub/1.0.0 (aidev_client; os_type=windows; arch=amd64; cl=963137146)"
+USER_AGENT = "antigravity/hub/2.34.0 windows/amd64"
 MAX_BODY = 512 * 1024
+
+OAUTH_TOKEN_FILE = "antigravity-oauth-token"
+LEGACY_TOKEN_FILE = "acp_token.json"
+DISABLED_REASON = "disabled in T3"
+EXPIRED_REASON = "token expired"
 
 ANTIGRAV_NAME = "Antigrav"
 ARGON_MODEL = "gemini-4-argon"
@@ -49,10 +57,16 @@ class QuotaError(Exception):
 
 @dataclass
 class Token:
-    client_id: str
-    client_secret: str
-    refresh_token: str
-    project_id: str | None
+    client_id: str | None = None
+    client_secret: str | None = None
+    refresh_token: str | None = None
+    project_id: str | None = None
+    access_token: str | None = None
+    access_expires: float | None = None
+
+    @property
+    def can_refresh(self) -> bool:
+        return bool(self.client_id and self.client_secret and self.refresh_token)
 
 
 @dataclass
@@ -67,14 +81,28 @@ def _iso(value) -> float | None:
         return None
     from datetime import datetime
 
+    text = re.sub(r"\.(\d{6})\d+", r".\1", str(value).replace("Z", "+00:00"))
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        return datetime.fromisoformat(text).timestamp()
     except ValueError:
         return None
 
 
+def profile_dir_key(instance_id: str) -> str:
+    """T3 hashes Antigravity instance IDs to derive the profile folder name."""
+    return hashlib.sha256(instance_id.encode("utf-8")).hexdigest()
+
+
+def _oauth_token_file(t3_home: Path, profile: str) -> Path:
+    return t3_home / "userdata" / "providers" / "antigravity" / profile / "antigravity-acp" / OAUTH_TOKEN_FILE
+
+
 def _token_file(t3_home: Path, profile: str) -> Path:
-    return t3_home / "userdata" / "providers" / "antigravity" / profile / "antigravity-acp" / "acp_token.json"
+    return t3_home / "userdata" / "providers" / "antigravity" / profile / "antigravity-acp" / LEGACY_TOKEN_FILE
+
+
+def _has_token_file(t3_home: Path, profile: str) -> bool:
+    return _oauth_token_file(t3_home, profile).is_file() or _token_file(t3_home, profile).is_file()
 
 
 def _instances(t3_home: Path) -> dict:
@@ -116,6 +144,46 @@ def _read_token(path: Path) -> Token | None:
     return Token(required[0], required[1], required[2], project if isinstance(project, str) and project else None)
 
 
+def _read_oauth_token(path: Path) -> Token | None:
+    """Read an agy-managed `antigravity-oauth-token` without touching refresh_token or email."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    tok = doc.get("token")
+    if not isinstance(tok, dict):
+        return None
+    access = tok.get("access_token")
+    if not isinstance(access, str) or not access:
+        return None
+    return Token(access_token=access, access_expires=_iso(tok.get("expiry")))
+
+
+def _read_profile_token(t3_home: Path, profile: str) -> Token | None:
+    oauth = _oauth_token_file(t3_home, profile)
+    if oauth.is_file():
+        return _read_oauth_token(oauth)
+    legacy = _token_file(t3_home, profile)
+    if legacy.is_file():
+        return _read_token(legacy)
+    return None
+
+
+def token_signature(token: Token | None) -> tuple | None:
+    """Credential-free digest used only to detect on-disk token rotation/refresh."""
+    if token is None:
+        return None
+    if token.access_token:
+        digest = hashlib.sha256(token.access_token.encode("utf-8")).hexdigest()[:12]
+        return ("oauth", token.access_expires, digest)
+    if token.refresh_token:
+        digest = hashlib.sha256(token.refresh_token.encode("utf-8")).hexdigest()[:12]
+        return ("legacy", token.project_id, digest)
+    return None
+
+
 def _unique(items: list[str]) -> list[str]:
     seen, out = set(), []
     for item in items:
@@ -126,44 +194,59 @@ def _unique(items: list[str]) -> list[str]:
 
 
 def discover_token(t3_home: Path) -> TokenChoice:
-    """Pick the configured/default Antigravity token without cross-account mixing.
+    """Pick the enabled T3 Antigravity token without cross-account mixing.
 
-    Preference order: the profile directory named by the enabled cache's
-    credential fingerprint, then the configured/default instance directory, then
-    a sole stored profile. More than one remaining candidate is reported as
-    ambiguous instead of aggregating unrelated accounts.
+    When `settings.json` defines Antigravity provider instances, only enabled
+    instances are eligible (matched by `sha256(instance_id)`, raw instance id,
+    or enabled cache fingerprint) and disabled profiles are never used as a
+    fallback. Minimal setups without `settings.json` entries keep the legacy
+    fingerprint/default/sole-profile lookup.
     """
     base = t3_home / "userdata" / "providers" / "antigravity"
     try:
-        profiles = [p.name for p in base.iterdir() if p.is_dir() and _token_file(t3_home, p.name).is_file()]
+        profiles = [p.name for p in base.iterdir() if p.is_dir() and _has_token_file(t3_home, p.name)]
     except OSError:
         profiles = []
-    if not profiles:
-        return TokenChoice(None, None, "no stored login")
 
     instances = _instances(t3_home)
-    configured = [
-        iid for iid, inst in instances.items()
-        if isinstance(inst, dict) and inst.get("driver") == "antigravity" and inst.get("enabled", True)
-    ]
-    candidates: list[str] = []
-    for _iid, fp in _cache_fingerprints(t3_home):
-        if fp in profiles and fp not in candidates:
-            candidates.append(fp)
-    for iid in configured:
-        if iid in profiles and iid not in candidates:
-            candidates.append(iid)
-    if not candidates and "antigravity" in profiles:
-        candidates.append("antigravity")
-    if not candidates and len(profiles) == 1:
-        candidates.append(profiles[0])
-    if not candidates:
-        return TokenChoice(None, None, "ambiguous account")
-    if len(candidates) > 1:
-        return TokenChoice(None, None, "ambiguous account")
+    ag_instances = {
+        iid: inst for iid, inst in instances.items()
+        if isinstance(inst, dict) and inst.get("driver") == "antigravity"
+    }
+    cache_fp = dict(_cache_fingerprints(t3_home))
 
-    profile = candidates[0]
-    token = _read_token(_token_file(t3_home, profile))
+    if ag_instances:
+        enabled = [iid for iid, inst in ag_instances.items() if inst.get("enabled", True)]
+        if not enabled:
+            return TokenChoice(None, None, DISABLED_REASON)
+        candidates: list[str] = []
+        for iid in enabled:
+            for candidate in (profile_dir_key(iid), iid, cache_fp.get(iid)):
+                if candidate and candidate in profiles:
+                    if candidate not in candidates:
+                        candidates.append(candidate)
+                    break
+        if not candidates:
+            return TokenChoice(None, None, "no stored login")
+        if len(candidates) > 1:
+            return TokenChoice(None, None, "ambiguous account")
+        profile = candidates[0]
+    else:
+        if not profiles:
+            return TokenChoice(None, None, "no stored login")
+        candidates = []
+        for fp in cache_fp.values():
+            if fp in profiles and fp not in candidates:
+                candidates.append(fp)
+        if not candidates and "antigravity" in profiles:
+            candidates.append("antigravity")
+        if not candidates and len(profiles) == 1:
+            candidates.append(profiles[0])
+        if len(candidates) != 1:
+            return TokenChoice(None, None, "ambiguous account")
+        profile = candidates[0]
+
+    token = _read_profile_token(t3_home, profile)
     if token is None:
         return TokenChoice(None, None, "unreadable login")
     return TokenChoice(token, profile, None)
@@ -420,14 +503,37 @@ class AntigravityReader:
         self._access: str | None = None
         self._access_expires = 0.0
         self._profile: str | None = None
+        self._token_sig: tuple | None = None
         self._reason: str | None = None
 
     def read(self, now: float) -> list[Account]:
+        choice = discover_token(self.t3_home)
+        if choice.reason == DISABLED_REASON:
+            self._profile = None
+            self._good = None
+            self._access = None
+            self._access_expires = 0.0
+            self._token_sig = None
+            self._reason = None
+            self._next = 0.0
+            return []
+        sig = token_signature(choice.token)
+        if choice.profile is not None and choice.profile != self._profile:
+            self._access = None
+            self._access_expires = 0.0
+            self._good = None
+            self._reason = None
+            self._profile = choice.profile
+            self._token_sig = sig
+            self._next = 0.0
+        elif sig is not None and sig != self._token_sig and (self._good is None or self._reason is not None):
+            self._token_sig = sig
+            self._next = 0.0
         if now < self._next:
             return self._current()
         self._next = now + self.refresh_s
         try:
-            accounts = self._fetch(now)
+            accounts = self._fetch(now, choice)
         except QuotaError as e:
             self._reason = e.reason
             log.warn("antigravity.failed", reason=e.reason)
@@ -437,6 +543,7 @@ class AntigravityReader:
             log.warn("antigravity.failed", err=type(e).__name__)
             return self._current()
         self._good = accounts
+        self._token_sig = sig
         self._reason = None
         log.event("antigravity.probe", accounts=len(accounts), windows=sum(len(a.windows) for a in accounts))
         return _copy(accounts)
@@ -447,19 +554,25 @@ class AntigravityReader:
         return placeholder_accounts(self._reason or ANTIGRAV_UNAVAILABLE)
 
     def _access_token(self, token: Token, now: float) -> str:
+        if token.access_token and not token.can_refresh:
+            if token.access_expires is not None and now >= token.access_expires - 30:
+                raise QuotaError(EXPIRED_REASON)
+            return token.access_token
         if self._access and now < self._access_expires - 60:
             return self._access
         access, expires = refresh_access_token(token, self.timeout_s)
         self._access, self._access_expires = access, expires
         return access
 
-    def _fetch(self, now: float) -> list[Account]:
-        choice = discover_token(self.t3_home)
+    def _fetch(self, now: float, choice: TokenChoice | None = None) -> list[Account]:
+        if choice is None:
+            choice = discover_token(self.t3_home)
         if choice.token is None:
             raise QuotaError(choice.reason or "no stored login")
         if choice.profile != self._profile:  # never reuse another profile's token
             self._access, self._access_expires, self._profile = None, 0.0, choice.profile
             self._good = None
+        self._token_sig = token_signature(choice.token)
         access = self._access_token(choice.token, now)
         models = fetch_models(choice.token, access, self.timeout_s)
         accounts = accounts_from_models(models, now)

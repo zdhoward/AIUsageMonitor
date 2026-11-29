@@ -194,5 +194,130 @@ class QuotaFreshnessTests(unittest.TestCase):
         self.assertEqual((result['rc'], result['rx']), (-1, 0))
 
 
+class DirectAntigravityProxyTests(unittest.TestCase):
+    def _write_settings(self, home: Path, instances: dict) -> None:
+        (home / 'userdata').mkdir(parents=True, exist_ok=True)
+        (home / 'userdata' / 'settings.json').write_text(
+            __import__('json').dumps({'providerInstances': instances}), encoding='utf-8'
+        )
+
+    def _write_oauth(self, home: Path, profile: str, access_token: str, expiry_s: float) -> None:
+        acp = home / 'userdata' / 'providers' / 'antigravity' / profile / 'antigravity-acp'
+        acp.mkdir(parents=True, exist_ok=True)
+        iso = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(expiry_s))
+        (acp / 'antigravity-oauth-token').write_text(
+            __import__('json').dumps({'auth_method': 'consumer', 'token': {'access_token': access_token, 'expiry': iso}}),
+            encoding='utf-8',
+        )
+
+    def _body(self, frac: float) -> dict:
+        return {'groups': [{'buckets': [
+            {'bucketId': 'gemini-5h', 'remainingFraction': frac, 'resetTime': '2026-12-01T00:00:00Z'},
+            {'bucketId': 'gemini-weekly', 'remainingFraction': frac, 'resetTime': '2026-12-05T00:00:00Z'},
+        ]}]}
+
+    def test_switches_active_profile_omits_when_disabled_and_recovers_after_expiry(self):
+        import tempfile
+        import urllib.request
+        from aimon.sources import antigravity
+
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            p1 = antigravity.profile_dir_key('antigravity')
+            p2 = antigravity.profile_dir_key('antigravity_2')
+            self._write_settings(home, {
+                'antigravity': {'driver': 'antigravity', 'enabled': True},
+                'antigravity_2': {'driver': 'antigravity', 'enabled': False},
+            })
+            self._write_oauth(home, p1, 'tok-a', NOW + 3600)
+            self._write_oauth(home, p2, 'tok-b', NOW + 3600)
+
+            with patch.object(cpamc, 'load_key', return_value='offline'):
+                src = cpamc.CpamcSource(base='http://offline.invalid', t3_home=home)
+            src.profiles = {'antigravity': cpamc.load_profiles()['antigravity']}
+            src._call = lambda *a, **kw: {'files': []}
+
+            seen_auth: list[str] = []
+
+            class FakeResp:
+                def __init__(self, payload: dict):
+                    self.status = 200
+                    self._raw = __import__('json').dumps(payload).encode()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+                def read(self, _n=-1):
+                    return self._raw
+
+            def fake_urlopen(req, timeout=15):
+                auth = req.headers.get('Authorization', '')
+                seen_auth.append(auth)
+                token = auth.split(' ', 1)[-1]
+                frac = {'tok-a': 0.8, 'tok-b': 0.3, 'tok-a2': 0.4, 'tok-a-fresh': 0.9}[token]
+                return FakeResp(self._body(frac))
+
+            def poll(at):
+                with patch.object(cpamc.time, 'time', return_value=at), \
+                     patch.object(urllib.request, 'urlopen', side_effect=fake_urlopen), \
+                     patch.object(antigravity, 'refresh_access_token', side_effect=AssertionError('must not refresh')):
+                    src.poll_once()
+                    return src.line()
+
+            # Active profile 1
+            line = poll(NOW)
+            self.assertEqual([g['n'] for g in line['g']], ['Antigrav'])
+            self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 80)
+            self.assertIn('t3:' + p1, src._live)
+
+            # Flip enabled instance to profile 2 -> old live entry evicted, new one probed
+            self._write_settings(home, {
+                'antigravity': {'driver': 'antigravity', 'enabled': False},
+                'antigravity_2': {'driver': 'antigravity', 'enabled': True},
+            })
+            line = poll(NOW + 5)
+            self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 30)
+            self.assertNotIn('t3:' + p1, src._live)
+            self.assertNotIn('t3:' + p1, src._direct_tokens)
+            self.assertIn('t3:' + p2, src._live)
+
+            # Disable all Antigravity instances -> omitted cleanly
+            self._write_settings(home, {
+                'antigravity': {'driver': 'antigravity', 'enabled': False},
+                'antigravity_2': {'driver': 'antigravity', 'enabled': False},
+            })
+            line = poll(NOW + 10)
+            self.assertEqual(line['g'], [])
+            self.assertEqual(src._live, {})
+            self.assertEqual(src._direct_tokens, {})
+
+            # Re-enable profile 1 with token that expires after NOW+300
+            self._write_oauth(home, p1, 'tok-a2', NOW + 200)
+            self._write_settings(home, {
+                'antigravity': {'driver': 'antigravity', 'enabled': True},
+                'antigravity_2': {'driver': 'antigravity', 'enabled': False},
+            })
+            line = poll(NOW + 15)
+            self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 40)
+            count_before_expiry = len(seen_auth)
+
+            # Past expiry and cadence: does NOT call Google or set auth_failed, retains last-good as stale
+            line = poll(NOW + 320)
+            self.assertEqual(len(seen_auth), count_before_expiry)
+            self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 40)
+            self.assertEqual(line['g'][0]['st'], 1)
+            self.assertFalse(src._live['t3:' + p1]['auth_failed'])
+
+            # Once agy refreshes the oauth token on disk, recover immediately on the next 5 s poll
+            self._write_oauth(home, p1, 'tok-a-fresh', NOW + 4000)
+            line = poll(NOW + 325)
+            self.assertEqual(len(seen_auth), count_before_expiry + 1)
+            self.assertEqual(line['g'][0]['st'], 0)
+            self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 90)
+
+
 if __name__ == '__main__':
     unittest.main()

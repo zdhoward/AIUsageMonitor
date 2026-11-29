@@ -2,6 +2,7 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| service/aimon/sources/antigravity.py, service/aimon/sources/cpamc.py, service/tests/test_service.py, service/tests/test_cpamc_freshness.py, docs/DATA_SOURCES.md, service/aimon/profiles/README.md, HANDOFF.md | Track only the enabled T3 Antigravity instance (`sha256(instanceId)`), prefer `antigravity-oauth-token` without refreshing `agy`-managed tokens, and omit disabled instances cleanly. | 2026-11-29 |
 | HANDOFF.md | Record scheduled-task ownership, live cutover, and the watchdog verification. | 2026-11-29 |
 | docs/PROJECT_LOG.md | Record the duplicate-launch cause and the shipped lifecycle behavior. | 2026-11-29 |
 | scripts/service.ps1 | Route installed-service lifecycle commands through Task Scheduler and suspend the watchdog on intentional Stop. | 2026-11-29 |
