@@ -1,5 +1,8 @@
 name: Contributor attribution
-on: [push, pull_request]
+# Manual dispatch only: GitHub Actions is paid. The owner runs it by hand, only to gate a major
+# release of a monetized product. Do not add push/pull_request/schedule triggers back.
+on:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
