@@ -2,6 +2,9 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| scripts/service.ps1 | Route installed-service lifecycle commands through Task Scheduler and suspend the watchdog on intentional Stop. | 2026-11-29 |
+| docs/SETUP.md | Document scheduled-task ownership and migration from a standalone monitor. | 2026-11-29 |
+| tasks/todo.md | Record service cutover and verification. | 2026-11-29 |
 | scripts/attribution_guard.py | Reject AI attribution at commit and push; prepare verified history cleanup. | 2026-11-21 |
 | .github/workflows/attribution.yml | Audit history in CI to catch attribution from other clones and merges. | 2026-11-21 |
 | docs/recipes/contributor-attribution.md | Document safeguards and safe historical cleanup. | 2026-11-21 |

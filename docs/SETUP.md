@@ -148,7 +148,9 @@ Service management:
 .\scripts\service.ps1 uninstall
 ```
 
-Background execution uses `pythonw` when available. Logs go to `logs/aimon.log`. The optional scheduled-task name is `AI Usage Monitor (aimon)`. Installation was exercised on the development host; execution at a real subsequent logon has not been observed.
+Background execution uses `pythonw` when available and logs to `logs/aimon.log`. If the optional `AI Usage Monitor (aimon)` task is installed, the service commands use that task. `stop` disables its logon and watchdog triggers until the next `start`. Run `install` with the monitor stopped when moving from direct launch to the task, then run `start`.
+
+While the task is `Running`, Windows can record `0x800710E0` when the watchdog skips a repeat launch. Use `service.ps1 status` to check the running monitor.
 
 ## 5. Customize the screen
 

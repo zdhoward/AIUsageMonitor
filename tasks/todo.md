@@ -1,5 +1,16 @@
 # Catchup ledger (2026-11-13)
 
+## AI Usage Monitor launcher ownership (2026-11-29)
+- [x] Confirm the live standalone monitor and the scheduled task's duplicate bind failures.
+- [x] Route installed-service lifecycle commands through Task Scheduler and document how Stop affects the watchdog.
+- [x] Move the running monitor to its task and verify Start, Stop, Restart, watchdog, and ESP32 acknowledgment.
+
+The tray launcher reused the running task, Stop disabled it and released port
+8797, and Start and Restart brought it back with a fresh COM6 acknowledgment.
+At the 01:00 watchdog tick Task Scheduler recorded `0x800710E0` under `IgnoreNew`.
+The same process kept serving HTTP 200, with one listener and no new bind error.
+The no-task direct launcher was checked with mocked Windows calls.
+
 ## Service kill and watchdog (2026-11-23)
 - [x] Find why the service stopped (wildcard python kill by another session's subagent)
 - [x] Watchdog trigger in `service.ps1 install`, re-registered, forced-kill test passed (298 s)

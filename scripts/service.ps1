@@ -23,16 +23,46 @@ function Find-Pythonw {
 
 function Get-AimonProcess {
   Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
-    Where-Object { $_.CommandLine -match '-m aimon' }
+    Where-Object { $_.CommandLine -match '\s-m\s+aimon(?:\s|$)' }
+}
+
+function Get-AimonTask {
+  Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -eq $taskName }
 }
 
 function Start-Aimon {
+  $task = Get-AimonTask
+  if ($task) {
+    if ($task.State -eq 'Running') { Write-Host 'aimon task already running'; return }
+    if (Get-AimonProcess) {
+      if ((Get-AimonTask).State -eq 'Running') { Write-Host 'aimon task already running'; return }
+      throw 'An aimon process is already running outside the task. Stop that instance before starting the task.'
+    }
+    if ($task.State -eq 'Disabled') { Enable-ScheduledTask -InputObject $task | Out-Null }
+    Start-ScheduledTask -TaskPath '\' -TaskName $taskName
+    Write-Host 'aimon task started; logs in logs\aimon.log'
+    return
+  }
+
   if (Get-AimonProcess) { Write-Host 'aimon already running'; return }
   Start-Process -FilePath (Find-Pythonw) -ArgumentList '-m', 'aimon' -WorkingDirectory $serviceDir -WindowStyle Hidden
   Write-Host 'aimon started; logs in logs\aimon.log'
 }
 
 function Stop-Aimon {
+  $task = Get-AimonTask
+  if ($task) {
+    if ($task.State -ne 'Disabled') { Disable-ScheduledTask -InputObject $task | Out-Null }
+    Stop-ScheduledTask -TaskPath '\' -TaskName $taskName
+    $deadline = (Get-Date).AddSeconds(10)
+    while (Get-AimonProcess) {
+      if ((Get-Date) -ge $deadline) { throw 'An aimon process is still running after stopping the scheduled task.' }
+      Start-Sleep -Milliseconds 250
+    }
+    Write-Host 'aimon task stopped and disabled until Start'
+    return
+  }
+
   $procs = @(Get-AimonProcess)
   foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -Confirm:$false }
   Write-Host "stopped $($procs.Count) aimon process(es)"
@@ -51,7 +81,7 @@ switch ($Action) {
     $logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
     # Watchdog: RestartCount only covers launch failures, so a process killed from outside stays down.
     # This trigger re-runs the task every 5 minutes; IgnoreNew skips it while the service is running.
-    # A copy started outside the task (service.ps1 start) makes a watchdog copy fail to bind 8797 and exit.
+    # With the task installed, Start uses it and Stop disables it until the next Start.
     $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
       -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
