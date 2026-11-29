@@ -1,5 +1,10 @@
 # Project log
 
+## 2026-11-29: One launcher for AI Usage Monitor
+
+- The tray could start a standalone monitor, leaving Task Scheduler to attempt a duplicate start every five minutes. The second process hit `WinError 10048` on port 8797. Both paths now use the scheduled task when installed (`00a7e46`).
+- Verified the tray's launcher commands, a single listener across the next watchdog tick, HTTP 200, and fresh acknowledgments on COM6. Intentional Stop disables the task until the next Start. Windows records a skipped watchdog launch as `0x800710E0` while the monitor is running.
+
 ## 2026-11-27: Callback bridge watchdog, Windows single-instance bind, and O4/O9 closure
 
 - Diagnosed Antigravity `x1` drop (CPAMC auto-disabled the second account after upstream `403` during failover) and local Claude OAuth `127.0.0.1:8317` callback failure (the **CPAMC Callback Bridge** task had stayed down since the 2026-11-22 outside kill).

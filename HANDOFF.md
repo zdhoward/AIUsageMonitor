@@ -1,4 +1,11 @@
-# Second Antigravity account suspended by Google (2026-11-27) - CURRENT
+# AI Usage Monitor startup ownership (2026-11-29)
+
+- The tray, logon trigger, and five-minute watchdog now share the existing `AI Usage Monitor (aimon)` task. Start re-enables it, Stop disables it until Start, and Restart replaces its monitor process. Direct launch remains available without an installed task. Implementation commit `00a7e46`.
+- The standalone process was moved under Task Scheduler on this PC. Live checks passed for Start, Stop, Restart, HTTP 200 on `/healthz`, and a fresh ESP32 acknowledgment on `COM6`. The 01:00 watchdog attempt kept the same listener and produced no bind error. Windows recorded the skipped attempt as `0x800710E0` under `IgnoreNew`.
+- For runtime checks, use `scripts/service.ps1 status` and confirm a single listener on port 8797 and a recent serial acknowledgment. The direct-launch path was checked with mocked Windows calls. No firmware build or flash was needed for this launcher change.
+- No remaining action or blocker for the startup fix. Service-only patch, with no version tag or GitHub release per project policy.
+
+# Second Antigravity account suspended by Google (2026-11-27)
 
 - Finding: the second CPAMC `antigravity` auth file gets `403 PERMISSION_DENIED` / `TOS_VIOLATION` from Google on every request (first logged 2026-11-26 11:52). Its quota endpoint still reads 100%, so the display looked healthy. The 2026-11-26 re-enable below only masked this.
 - Done: disabled that auth file in CPAMC (`PATCH /v0/management/auth-files/status`, `disabled: true`). `cpa_reset_priority.py` skips disabled files, so it stays off. Display now shows Antigrav x1.

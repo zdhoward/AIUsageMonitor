@@ -2,6 +2,8 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| HANDOFF.md | Record scheduled-task ownership, live cutover, and the watchdog verification. | 2026-11-29 |
+| docs/PROJECT_LOG.md | Record the duplicate-launch cause and the shipped lifecycle behavior. | 2026-11-29 |
 | scripts/service.ps1 | Route installed-service lifecycle commands through Task Scheduler and suspend the watchdog on intentional Stop. | 2026-11-29 |
 | docs/SETUP.md | Document scheduled-task ownership and migration from a standalone monitor. | 2026-11-29 |
 | tasks/todo.md | Record service cutover and verification. | 2026-11-29 |
