@@ -1,3 +1,8 @@
+# Antigravity quota calls off by default (2026-12-01)
+
+- Owner decision: no Google calls with agy's login, to avoid another account suspension. `antigravity_enabled` now defaults to `false` (`service/aimon/config.py`, example config) and also gates the Proxy home's `"direct": "t3"` group (`CpamcSource(direct_enabled=...)` in `cpamc.py`, wired in `server.py`). CPAMC Antigravity auth files stay stripped, so nothing reaches Google by either route. Antigrav no longer appears on either page; opting back in is `"antigravity_enabled": true` in `service/aimon.config.json`.
+- New test `test_default_makes_no_google_calls_even_with_a_valid_login`; fixed the 3 stale `T3LimitsTests` fixtures (orphaned-cache filter from `f16e5bb`). Full suite 112/112.
+
 # Active T3 Antigravity instance tracking (2026-11-29)
 
 - Cause: switching to a newly configured `antigravity` instance in T3 stopped showing on the display because `agy 1.5.20` writes `antigravity-oauth-token` (without client credentials) under `sha256(instanceId)`, while `service/aimon/sources/antigravity.py` only looked for legacy `acp_token.json` and fell back to the sole legacy profile left inside the disabled first instance's folder.

@@ -46,9 +46,11 @@ class Settings:
     limits_stale_s: float = 60 * 60
 
     # Direct read-only Antigravity (Gemini) quota probe using the stored T3
-    # login. T3's antigravity cache only reports the Claude & GPT shared 3p
-    # allowance, so the direct source replaces it. Five-minute cadence.
-    antigravity_enabled: bool = True
+    # login. OFF by default (owner 2026-12-01): using agy's Google login from
+    # any program other than agy risks an account suspension, so the service
+    # makes no Google calls unless this is set to true deliberately. It gates
+    # both the Console reader and the Proxy home's direct Antigrav group.
+    antigravity_enabled: bool = False
     antigravity_refresh_s: float = 300.0
     antigravity_timeout_s: float = 8.0
 

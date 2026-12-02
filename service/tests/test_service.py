@@ -33,7 +33,9 @@ class T3LimitsTests(unittest.TestCase):
         (self.home / "caches").mkdir()
         (self.home / "userdata").mkdir()
         (self.home / "userdata" / "settings.json").write_text(
-            json.dumps({"providerInstances": {"claudeAgent": {"displayName": "CL1"}}}), encoding="utf-8"
+            # Every cache a test writes needs a registered instance: orphaned caches are skipped.
+            json.dumps({"providerInstances": {"claudeAgent": {"displayName": "CL1"}, "a": {}, "b": {}, "codex": {}}}),
+            encoding="utf-8",
         )
 
     def tearDown(self):

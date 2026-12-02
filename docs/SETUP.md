@@ -95,7 +95,7 @@ Edit that local JSON file before starting the service. It is Git-ignored. The ex
 
 Other settings and exact defaults live in [config.py](../service/aimon/config.py). `AIMON_<UPPERCASE_SETTING>` environment variables override the JSON file, for example `$env:AIMON_SERIAL_PORT = 'COM6'`. Environments of background/logon processes may differ from the terminal you use for setup.
 
-T3 must have written provider status caches for quota readings. Claude and Codex transcript roots are discovered from T3 provider-instance settings, with standard home-directory fallbacks. A missing price table at `~/.t3/userdata/usage-model-rates.json` leaves affected token costs unpriced. These Console sources need no switches: T3, Claude Code, Codex and OpenCode are found automatically. Only Antigravity (`antigravity_enabled`) and OpenRouter (`openrouter_enabled`) have toggles.
+T3 must have written provider status caches for quota readings. Claude and Codex transcript roots are discovered from T3 provider-instance settings, with standard home-directory fallbacks. A missing price table at `~/.t3/userdata/usage-model-rates.json` leaves affected token costs unpriced. These Console sources need no switches: T3, Claude Code, Codex and OpenCode are found automatically. Only Antigravity (`antigravity_enabled`, default `false`: the service makes no Google calls with agy's login unless you opt in, see [Data sources](DATA_SOURCES.md#antigravity-credential-access)) and OpenRouter (`openrouter_enabled`) have toggles.
 
 ### Proxy view (CLIProxyAPI)
 

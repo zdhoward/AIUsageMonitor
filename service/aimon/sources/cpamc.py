@@ -307,11 +307,13 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
 class CpamcSource:
     """Background poller. `line()` returns the latest `proxy` serial message."""
 
-    def __init__(self, base: str | None = None, t3_home: Path | None = None):
+    def __init__(self, base: str | None = None, t3_home: Path | None = None, direct_enabled: bool = False):
         self.base = base or load_base()
         self.key = load_key()
         self.profiles = load_profiles()
         self.t3_home = t3_home or Path.home() / ".t3"
+        # Direct T3-login probes call Google with agy's login; off unless the owner opts in.
+        self.direct_enabled = direct_enabled
         self._direct_tokens: dict = {}  # synthetic auth_index -> T3 Token (or None when signed out)
         self._direct_access: dict = {}  # synthetic auth_index -> (access token, expiry epoch s)
         self._direct_sigs: dict = {}    # synthetic auth_index -> credential-free token signature
@@ -458,6 +460,7 @@ class CpamcSource:
         direct = {p for p, prof in self.profiles.items() if prof.get("direct") == "t3"}
         if direct:
             accounts = [a for a in accounts if a.get("provider") not in direct]
+        if direct and self.direct_enabled:
             try:
                 accounts += self._direct_accounts()
             except Exception as e:  # a broken T3 login read must not blank the other groups

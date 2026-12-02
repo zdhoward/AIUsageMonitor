@@ -233,7 +233,7 @@ class DirectAntigravityProxyTests(unittest.TestCase):
             self._write_oauth(home, p2, 'tok-b', NOW + 3600)
 
             with patch.object(cpamc, 'load_key', return_value='offline'):
-                src = cpamc.CpamcSource(base='http://offline.invalid', t3_home=home)
+                src = cpamc.CpamcSource(base='http://offline.invalid', t3_home=home, direct_enabled=True)
             src.profiles = {'antigravity': cpamc.load_profiles()['antigravity']}
             src._call = lambda *a, **kw: {'files': []}
 
@@ -317,6 +317,28 @@ class DirectAntigravityProxyTests(unittest.TestCase):
             self.assertEqual(len(seen_auth), count_before_expiry + 1)
             self.assertEqual(line['g'][0]['st'], 0)
             self.assertEqual(line['g'][0]['p'][0]['w'][0]['r'], 90)
+
+    def test_default_makes_no_google_calls_even_with_a_valid_login(self):
+        """Owner 2026-12-01: off by default, so agy's login never leaves agy."""
+        import tempfile
+        import urllib.request
+        from aimon.sources import antigravity
+
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self._write_settings(home, {'antigravity': {'driver': 'antigravity', 'enabled': True}})
+            self._write_oauth(home, antigravity.profile_dir_key('antigravity'), 'tok-a', NOW + 3600)
+            with patch.object(cpamc, 'load_key', return_value='offline'):
+                src = cpamc.CpamcSource(base='http://offline.invalid', t3_home=home)
+            src.profiles = {'antigravity': cpamc.load_profiles()['antigravity']}
+            # CPAMC still lists a proxied Antigravity account; it must stay ignored too.
+            src._call = lambda *a, **kw: {'files': [{'auth_index': 'cpamc-1', 'provider': 'antigravity', 'status': 'active'}]}
+            with patch.object(cpamc.time, 'time', return_value=NOW), \
+                 patch.object(urllib.request, 'urlopen', side_effect=AssertionError('no Google call')), \
+                 patch.object(antigravity, 'refresh_access_token', side_effect=AssertionError('no refresh')):
+                src.poll_once()
+            self.assertEqual(src.line()['g'], [])
+            self.assertEqual(src._direct_tokens, {})
 
 
 if __name__ == '__main__':
