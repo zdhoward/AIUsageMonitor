@@ -1,5 +1,9 @@
 # Accepted display decisions
 
+## Owner answers (2026-12-01)
+
+- No Google calls with agy's login: `antigravity_enabled` defaults to `false`, gating both the Console reader and the Proxy home's direct group, so Antigrav is absent from both pages. The T3 `antigravity` cache tile is always hidden. Reason: avoid another account suspension. Supersedes the 2026-11-29 and 2026-11-27 Antigrav display answers below while the switch is off.
+
 ## Owner answers (2026-11-29)
 
 - Antigravity stays direct via T3 Code's active `agy` provider (never CPAMC). Keep one Antigravity provider active at a time in T3 and switch manually when quota runs out; the display automatically tracks whichever Antigravity instance is enabled (reading `antigravity-oauth-token` without OAuth refresh; both Proxy and Console show 5h and 7d).
@@ -31,7 +35,7 @@
 - Keep the existing three-row Console and add a profile/Studio Rows or Grid setting. Owner's Default uses Grid.
 - Grid fits six cells (3x2 landscape) with Session/5h on the larger outer ring and Weekly inside, percentages and reset countdowns. The outer ring gives the short window more detail (owner refinement).
 - Landscape cells are pinned once the named set exists: A top left, Codex top centre, Antigrav top right; B bottom left, bottom centre reserved and entirely empty, Argon bottom right. Portrait and unnamed setups keep the generic first-six service order.
-- Antigravity shows Gemini quota from a direct read-only probe using T3's stored login. T3's `antigravity` cache entry is the Claude & GPT shared 3p allowance and is suppressed. Argon (`gemini-4-argon`) has no independent source in the current token, so it stays unknown with an honest reason rather than borrowing family/3p numbers.
+- Antigravity (only when `antigravity_enabled` is true; off by default since 2026-12-01) shows Gemini quota from a direct read-only probe using T3's stored login. T3's `antigravity` cache entry is the Claude & GPT shared 3p allowance and is suppressed. Argon (`gemini-4-argon`) has no independent source in the current token, so it stays unknown with an honest reason rather than borrowing family/3p numbers.
 
 ## Due quota visibility (2026-10-25)
 

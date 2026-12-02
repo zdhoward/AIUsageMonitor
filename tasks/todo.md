@@ -1,11 +1,17 @@
 # Catchup ledger (2026-11-13)
 
+## Antigravity quota calls off by default (2026-12-01)
+- [x] Audit which Google endpoints the display calls (read-only quota only; duplicate Console + Proxy checks).
+- [x] Owner chose option 1: no Google calls. `antigravity_enabled` defaults to false and gates the Proxy direct group too (`5e0a811`).
+- [x] Hide the T3 Antigravity cache tile on the Console unconditionally (`dbbc643`).
+- [x] Fix the 3 stale `T3LimitsTests` fixtures; full suite 113/113; live service restarted and verified (no `antigravity.probe` after restart, no Antigrav in `/healthz` or `/v1/status`).
+
 ## Active T3 Antigravity instance tracking (2026-11-29)
 - [x] Diagnose why switching to a new T3 `antigravity` provider kept showing the disabled instance's legacy `acp_token.json`.
 - [x] Track only enabled T3 `antigravity` instances (`sha256(instanceId)`), prefer `antigravity-oauth-token` without OAuth refresh, omit when all disabled, and align `USER_AGENT` for Console 7d (`ab6b906`).
 - [x] Verify with unit tests (32/32 targeted, 108/111 full suite), live service restart, `/healthz`, `/v1/status`, and `build/check-active-antigrav.png`.
 
-Open unrelated test note: 3 pre-existing errors in `service/tests/test_service.py` (`T3LimitsTests`: `test_reset_credits`, `test_missing_limits_is_unavailable_not_zero`, `test_unsupported_reason_is_kept`) remain from commit `f16e5bb` (`providerInstances` cache filtering); left untouched to keep `ab6b906` scoped.
+Resolved 2026-12-01 (fixtures now register their instances): 3 pre-existing errors in `service/tests/test_service.py` (`T3LimitsTests`: `test_reset_credits`, `test_missing_limits_is_unavailable_not_zero`, `test_unsupported_reason_is_kept`) remain from commit `f16e5bb` (`providerInstances` cache filtering); left untouched to keep `ab6b906` scoped.
 
 ## AI Usage Monitor launcher ownership (2026-11-29)
 - [x] Confirm the live standalone monitor and the scheduled task's duplicate bind failures.

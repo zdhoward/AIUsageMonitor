@@ -1,5 +1,11 @@
 # Project log
 
+## 2026-12-01: Antigravity quota calls off by default
+
+- Audit: the display only called read-only quota endpoints (`fetchAvailableModels`, `retrieveUserQuotaSummary` on `daily-cloudcode-pa`, fallback `cloudcode-pa`), but the Console reader and the Proxy home each probed separately (~3 calls per 5 min) with the agy user agent.
+- Owner decision: no Google calls with agy's login, to avoid another suspension. `antigravity_enabled` now defaults to `false` and also gates `CpamcSource` direct T3-login groups (`5e0a811`). The T3 `antigravity` cache tile is always hidden on the Console (`dbbc643`).
+- Fixed 3 stale `T3LimitsTests` fixtures from `f16e5bb`. Full suite 113/113; live restart verified no probes and no Antigrav in `/healthz` or `/v1/status`. Service-only; no firmware flash or release tag.
+
 ## 2026-11-29: Active T3 Antigravity instance tracking
 
 - Switching to a new T3 `antigravity` provider instance left the display reading a stale legacy `acp_token.json` from the disabled first instance because `agy 1.5.20` stores `antigravity-oauth-token` under `sha256(instanceId)` without OAuth client credentials.

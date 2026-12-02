@@ -1,7 +1,10 @@
 # Antigravity quota calls off by default (2026-12-01)
 
 - Owner decision: no Google calls with agy's login, to avoid another account suspension. `antigravity_enabled` now defaults to `false` (`service/aimon/config.py`, example config) and also gates the Proxy home's `"direct": "t3"` group (`CpamcSource(direct_enabled=...)` in `cpamc.py`, wired in `server.py`). CPAMC Antigravity auth files stay stripped, so nothing reaches Google by either route. Antigrav no longer appears on either page; opting back in is `"antigravity_enabled": true` in `service/aimon.config.json`.
-- New test `test_default_makes_no_google_calls_even_with_a_valid_login`; fixed the 3 stale `T3LimitsTests` fixtures (orphaned-cache filter from `f16e5bb`). Full suite 112/112.
+- New test `test_default_makes_no_google_calls_even_with_a_valid_login`; fixed the 3 stale `T3LimitsTests` fixtures (orphaned-cache filter from `f16e5bb`).
+- Follow-up (`dbbc643`): T3's `antigravity` cache entry is always suppressed in `snapshot.py`, so no empty Agy tile on the Console. Test `test_antigravity_cache_tile_hidden_when_probe_off`.
+- Validation: full suite 113/113; `aimon` restarted 22:19, log shows no `antigravity.probe` after restart, `/healthz` and `/v1/status` have no Antigrav (Console accounts: Claude). Service-only; no firmware flash or tag.
+- Remaining: none. Revisit only if the owner wants Gemini quota back (`"antigravity_enabled": true` in `service/aimon.config.json`) or the suspended account's appeal resolves.
 
 # Active T3 Antigravity instance tracking (2026-11-29)
 
