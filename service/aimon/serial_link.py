@@ -120,8 +120,11 @@ class SerialLink:
                 self._stop.wait(0.5)
                 continue
             if self._ser is None:
-                if now < retry_at or not self._open():
-                    retry_at = max(retry_at, now + 5)
+                if now < retry_at:
+                    self._stop.wait(min(1, retry_at - now))
+                    continue
+                if not self._open():
+                    retry_at = time.time() + 5
                     self._stop.wait(1)
                     continue
                 next_push = 0.0
@@ -167,7 +170,7 @@ class SerialLink:
                     continue
                 log.warn("serial.io_error", port=self.connected_port, err=str(e)[:120])
                 self._close("error")
-                retry_at = now + 3
+                retry_at = time.time() + 3
                 continue
             self._stop.wait(0.1)
 
