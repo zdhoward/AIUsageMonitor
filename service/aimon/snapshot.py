@@ -173,11 +173,10 @@ class Collector:
                 st.errors.pop(name, None)
 
         def limits():
-            accounts = t3_limits.read_accounts(self.s.t3_home)
-            if self.s.antigravity_enabled:
-                # The cache's antigravity entry is the Claude & GPT shared 3p
-                # allowance, not Gemini: suppress it rather than mislabel it.
-                accounts = [a for a in accounts if a.driver != "antigravity"]
+            # The cache's antigravity entry is at best the Claude & GPT shared 3p
+            # allowance, not Gemini, and with the direct probe off (the default)
+            # it is an empty tile: always suppress it rather than mislabel it.
+            accounts = [a for a in t3_limits.read_accounts(self.s.t3_home) if a.driver != "antigravity"]
             st.accounts = select_accounts(accounts)
 
         def activity():

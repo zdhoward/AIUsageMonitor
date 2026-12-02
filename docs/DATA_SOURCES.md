@@ -28,7 +28,7 @@ Within the chosen profile, `antigravity-oauth-token` (written by `agy`) takes pr
 ## Unavailable or limited
 
 - **Argon (`gemini-4-argon`):** retired 2026-11-26 (Antigravity no longer provides dedicated Argon quota). Legacy Argon model/bucket entries are ignored and no separate Argon pool or card is emitted.
-- **Antigravity 3p allowance:** T3's `antigravity` cache entry reports `3p-5h` / `3p-weekly`, the Claude & GPT shared allowance. That is not Gemini quota, so the collector suppresses the cache entry while the direct probe is enabled.
+- **Antigravity 3p allowance:** T3's `antigravity` cache entry reports `3p-5h` / `3p-weekly`, the Claude & GPT shared allowance. That is not Gemini quota, so the collector always suppresses the cache entry (with the probe off by default it would otherwise be an empty Agy tile).
 - **NVIDIA NIM:** there is no public usage, credit, or rate-limit API for `integrate.api.nvidia.com` keys. Only request counts seen in OpenCode history can be shown.
 - **LiteLLM:** no direct proxy integration is implemented. Traffic recorded under OpenCode's `litellm` provider entries can be attributed from that history; the upstream model that answered after proxy fallbacks is not necessarily visible.
 - **Claude live streaming:** transcripts record usage per completed message, not per token. "Running" status comes from T3, not from token flow.

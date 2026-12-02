@@ -615,6 +615,18 @@ class RefreshCadenceTests(unittest.TestCase):
                 collector.refresh(NOW + 45, heavy=True)
                 self.assertEqual(read_records.call_count, 2)
 
+    def test_antigravity_cache_tile_hidden_when_probe_off(self):
+        agy = Account("antigravity_2", "Agy", "antigravity", "Google", None, [])
+        codex = Account("codex", "Codex", "codex", "Plus", "888888",
+                        [Window("primary", "session", "5h", 12, NOW + 3600, 300)], checked_at=NOW - 60)
+        with tempfile.TemporaryDirectory() as d:
+            collector = self.make_collector(Path(d))  # antigravity_enabled=False
+            with mock.patch.object(t3_limits, "read_accounts", return_value=[agy, codex]), \
+                 mock.patch.object(t3_activity, "read_activity", return_value=Activity("idle", "codex")), \
+                 mock.patch.object(opencode_db, "read_records", return_value=[]):
+                st = collector.refresh(NOW, heavy=False)
+        self.assertEqual([a.driver for a in st.accounts], ["codex"])
+
     def test_codex_merge_publishes_fresh_account_copies(self):
         published = Account("codex", "Codex", "codex", "Plus", "888888",
                             [Window("primary", "session", "5h", 40, NOW + 600, 300)], checked_at=NOW - 120)
