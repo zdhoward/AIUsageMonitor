@@ -4,7 +4,7 @@
 - [x] Keep the USB retry deadline fixed while waiting. Verify recovery after a failed open and after a serial write error with a simulated clock.
 - [x] Check newly introduced history for new refs. Verify the attribution check against the existing remote and preserve the full-history audit.
 - [x] Report affected account counts and retry deadlines in health status. Verify the provider summary and health response with offline fixtures.
-- [ ] Verify the reloaded service and live display.
+- [x] Reload at the 6 p.m. retry window. Live health reports one rate-limited Claude account and a retry around 7 p.m. Toronto time. Confirm fresh COM6 acknowledgments and inspect the live Proxy page capture.
 
 ## Claude quota refresh (2026-12-02)
 - [x] Compare the Antigravity change with the Claude polling path and check the four Claude quota responses.
