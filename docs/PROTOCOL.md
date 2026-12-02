@@ -117,12 +117,19 @@ Default base URL: `http://127.0.0.1:8797`. JSON responses use `Cache-Control: no
 | --- | --- |
 | `GET /v1/device` | Compact device payload, same format as serial |
 | `GET /v1/status` | Debugging state: account/window details, source timestamps/errors, activity and record counts |
-| `GET /healthz` | Liveness, refresh timestamp, source errors, serial port/pause state, last push/ack and firmware hello |
+| `GET /healthz` | Liveness, refresh timestamp, source errors, proxy quota rate limits, serial port/pause state, last push/ack and firmware hello |
 | `POST /v1/serial/pause?seconds=N` | Release serial port; default 120 seconds, clamped to 1–900 |
 | `POST /v1/serial/resume` | Resume serial operation |
 | `POST /v1/mint/react?action=pet` | Loopback-only finite reaction; action pet/play/nap, empty body |
 
 Unknown routes return 404, except POST requests with serial disabled return 409 after MINT route handling. MINT works in HTTP-only mode. There is no HTTP route to force a provider refresh. Health `ok: true` is service liveness; inspect `source_errors` and timestamps for data health.
+
+`proxy_quota_rate_limits` is an object keyed by provider. Each entry gives the
+number of active accounts whose latest quota probe returned HTTP 429
+(`accounts`) and the earliest scheduled retry among them (`next_retry_at`, Unix
+seconds). It contains no account identifiers and is empty when no accounts have
+a reported rate limit. A successful probe or a different probe outcome clears
+that account's rate limit entry.
 
 Example:
 

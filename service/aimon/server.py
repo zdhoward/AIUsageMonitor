@@ -163,6 +163,7 @@ class App:
             "refreshed_at": st.refreshed_at,
             "source_errors": errors,
             "proxy": proxy,
+            "proxy_quota_rate_limits": self.cpamc.quota_rate_limits(),
             "brightness": build_brightness_status(self.brightness),
             "serial": None
             if sl is None

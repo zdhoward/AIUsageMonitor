@@ -225,6 +225,8 @@ From `service/`, run `python -m unittest discover -s tests -t .` for the 56 fixt
 | Access denied on serial port | Close Arduino Serial Monitor/other clients; use coordinated flash/screenshot helpers |
 | Unknown console rows | T3 cache exists, display names match supported slots, windows use 5h/7d labels |
 | `due` remains after reset | Wait for T3/provider cache or transcript to update; rereading a cache does not force a provider query |
+| `Waiting for proxy data` | Run `.\scripts\service.ps1 status` and check `serial.port`, `serial.last_ack` and `proxy.up`. Allow about 45 seconds for startup and the first source poll. |
+| Proxy quota shows `STALE` | Check `proxy_quota_rate_limits` in service status for the affected provider, account count and next retry. Use `cpamc.rate_limited` in `logs/aimon.log` to see when the last rate limit was reported. |
 | Fresh USB but `STALE` data | Check provider `checked_at`; delivery time and measurement time differ |
 | Missing token costs | T3 price table exists and includes those models; figures are estimates, not subscription billing |
 | Firmware build fails | Verify pinned libraries/core and CLI path; target this project's ILI9341 variant |

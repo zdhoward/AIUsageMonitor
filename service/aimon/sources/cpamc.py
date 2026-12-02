@@ -14,6 +14,7 @@ never logged.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -513,8 +514,10 @@ class CpamcSource:
                     res["checked_at"] = completed_at
                 else:
                     # A failed probe retains the measurement, never its claim of freshness.
+                    rate_limit_retry_at = self._next_live_at[idx] if "retry_after" in res else None
                     res = {**live.get(idx, {}), "probe_ok": False,
-                           "auth_failed": bool(res.get("auth_failed"))}
+                           "auth_failed": bool(res.get("auth_failed")),
+                           "rate_limit_retry_at": rate_limit_retry_at}
                 if res.get("rc", 0) > 0 and "rx" not in res and "rx" in live.get(idx, {}):
                     res["rx"] = live[idx]["rx"]  # expiry lookup failed this round; keep the last one
                 live[idx] = res
@@ -535,6 +538,20 @@ class CpamcSource:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def quota_rate_limits(self) -> dict:
+        """Summarize the latest upstream 429 per account without identifying it."""
+        limits = {}
+        with self._lock:
+            for account in self._accounts:
+                retry_at = self._live.get(account.get("auth_index"), {}).get("rate_limit_retry_at")
+                if retry_at is None:
+                    continue
+                retry_at = math.ceil(retry_at)
+                group = limits.setdefault(account["provider"], {"accounts": 0, "next_retry_at": retry_at})
+                group["accounts"] += 1
+                group["next_retry_at"] = min(group["next_retry_at"], retry_at)
+        return limits
 
     def line(self) -> dict | None:
         if not self.key:

@@ -2,6 +2,9 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| service/aimon/serial_link.py, service/tests/test_serial_link.py | Keep USB reconnect deadlines fixed and cover failed opens and writes with an offline clock. | 2026-12-02 |
+| scripts/attribution_guard.py, docs/recipes/contributor-attribution.md | Check history introduced by new remote refs while preserving the full-history audit. | 2026-12-02 |
+| service/aimon/sources/cpamc.py, service/aimon/server.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, docs/SETUP.md, docs/MY_CHANGES.md, tasks/todo.md | Report anonymous quota rate limits and retry deadlines and record verification. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, tasks/todo.md, docs/MY_CHANGES.md | Honor quota Retry-After per account and verify polling, recovery and the live Proxy page. | 2026-12-02 |
 | service/aimon/config.py, service/aimon/server.py, service/aimon/sources/cpamc.py, service/aimon.config.example.json, service/tests/*, docs/DATA_SOURCES.md, docs/SETUP.md, HANDOFF.md | Antigravity quota calls off by default (no Google calls with agy's login) to avoid another account suspension; fix stale T3LimitsTests fixtures. | 2026-12-01 |
 | GOALS.md, docs/PROJECT_LOG.md, tasks/todo.md, HANDOFF.md | Wrap up active T3 Antigravity instance tracking and record manual-switch decision. | 2026-11-29 |

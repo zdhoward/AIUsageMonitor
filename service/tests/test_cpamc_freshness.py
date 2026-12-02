@@ -71,12 +71,17 @@ class QuotaFreshnessTests(unittest.TestCase):
         responses = [success, success, limited, success, success, success, success]
         with patch.object(self.src, '_api_call', side_effect=responses) as probe:
             self.assertEqual(self.poll(NOW)['qs'], 0)
+            self.assertEqual(self.src.quota_rate_limits(), {})
             self.assertEqual(self.poll(NOW+300)['qs'], 1)
+            self.assertEqual(self.src.quota_rate_limits(), {
+                'claude': {'accounts': 1, 'next_retry_at': NOW+2700},
+            })
             self.assertEqual(self.poll(NOW+600)['qs'], 1)
             self.assertEqual(self.src._live['limited']['checked_at'], NOW)
             self.assertEqual(self.src._live['healthy']['checked_at'], NOW+600)
             self.assertEqual([call.args[0]['auth_index'] for call in probe.call_args_list[4:]], ['healthy'])
             self.assertEqual(self.poll(NOW+2700)['qs'], 0)
+            self.assertEqual(self.src.quota_rate_limits(), {})
 
     def test_time_alone_expires_reading(self):
         self.poll(NOW)
@@ -187,6 +192,7 @@ class QuotaFreshnessTests(unittest.TestCase):
         with patch('aimon.server.build_brightness_status', return_value={}):
             health = app.health()
         self.assertIn('cpamc', health['source_errors'])
+        self.assertEqual(health['proxy_quota_rate_limits'], {})
         self.assertEqual(health['proxy']['qs'], 1)
         self.assertTrue(health['ok'])  # liveness is separate
 
