@@ -5,8 +5,9 @@ or Co-Authored-By trailers. Preserve legitimate human credit.
 
 Run `python scripts/attribution_guard.py install` after cloning. This installs
 commit-message and push checks, retaining and chaining existing hooks (including
-the public push guard). Re-running installation is safe. CI also checks every
-reachable commit, including merges and incoming branches.
+the public push guard). Re-running installation is safe. When creating a ref,
+the push hook checks commits that aren't reachable from the destination's
+advertised refs. The manual workflow still audits every reachable commit.
 
 Audit with `python scripts/attribution_guard.py check HEAD`.
 

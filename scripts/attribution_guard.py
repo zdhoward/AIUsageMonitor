@@ -58,11 +58,24 @@ def check_commit(sha):
         raise ValueError(f"{sha[:12]}: {exc}") from exc
 
 
-def check_range(revision):
-    commits = git("rev-list", revision, "--").decode().splitlines()
+def check_range(revision, published=()):
+    excluded = "".join(f"^{sha}\n" for sha in published).encode()
+    commits = git("rev-list", revision, "--stdin", "--", data=excluded).decode().splitlines()
     for sha in commits:
         check_commit(sha)
     print(f"Attribution OK: {len(commits)} commit(s)")
+
+
+def published_commits(destination):
+    """Get advertised commit tips available locally, including peeled tags."""
+    try:
+        refs = git("ls-remote", "--", destination).splitlines()
+    except subprocess.CalledProcessError:
+        raise ValueError("Cannot read destination refs for the attribution check") from None
+    objects = {line.split()[0] for line in refs}
+    revisions = b"".join(sha + b"^{commit}\n" for sha in sorted(objects))
+    known = git("cat-file", "--batch-check=%(objectname) %(objecttype)", data=revisions)
+    return {line.split()[0].decode() for line in known.splitlines() if line.endswith(b" commit")}
 
 
 def hooks_dir():
@@ -106,13 +119,15 @@ def hook(name, args):
     if name == "commit-msg":
         check_message(Path(args[0]).read_bytes())
     else:
+        published = None
         for line in payload.decode().splitlines():
             _, local, _, remote = line.split()
             if set(local) == {"0"}:  # ref deletion
                 continue
             if set(remote) == {"0"}:
-                # A new branch must not reintroduce dirty historical commits.
-                check_range(local)
+                if published is None:
+                    published = published_commits(args[1])
+                check_range(local, published)
             else:
                 check_range(f"{remote}..{local}")
     return 0
