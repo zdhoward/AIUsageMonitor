@@ -1,5 +1,11 @@
 # Catchup ledger (2026-11-13)
 
+## Claude quota refresh (2026-12-02)
+- [x] Compare the Antigravity change with the Claude polling path and check the four Claude quota responses.
+- [x] Honor the upstream retry time per account while retaining the last successful observation during polling.
+- [x] Verify the deferred retry and recovery with a focused regression check. Restart the scheduled service and confirm the live rate-limit event, COM6 acknowledgments and the Proxy page.
+- The fourth Claude quota request is rate-limited upstream. The service logged a retry around 5 p.m. local time. The live tile remains stale until a successful response.
+
 ## Antigravity quota calls off by default (2026-12-01)
 - [x] Audit which Google endpoints the display calls (read-only quota only; duplicate Console + Proxy checks).
 - [x] Owner chose option 1: no Google calls. `antigravity_enabled` defaults to false and gates the Proxy direct group too (`5e0a811`).

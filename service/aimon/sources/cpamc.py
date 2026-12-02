@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from .. import log
@@ -54,6 +55,25 @@ def load_key() -> str:
 def load_base() -> str:
     """CPAMC address. Set CPAMC_URL (env or `.cpamc.env`) when it is not on this PC."""
     return (_setting("CPAMC_URL") or BASE).rstrip("/")
+
+
+def _retry_after_seconds(headers: dict) -> float:
+    """Read the upstream Retry-After forwarded by CPAMC."""
+    value = next((value for name, value in headers.items() if name.lower() == "retry-after"), None)
+    if isinstance(value, list):
+        value = next(iter(value), None)
+    if not isinstance(value, str):
+        return 0
+    value = value.strip()
+    try:
+        if value.isascii() and value.isdecimal():
+            return float(int(value))
+        deadline = parsedate_to_datetime(value)
+        if deadline.tzinfo is not None:
+            return max(0, deadline.timestamp() - time.time())
+    except (ValueError, OverflowError, OSError):
+        pass
+    return 0
 
 
 def load_profiles(directory: Path = PROFILE_DIR) -> dict:
@@ -319,7 +339,7 @@ class CpamcSource:
         self._direct_sigs: dict = {}    # synthetic auth_index -> credential-free token signature
         self._accounts: list[dict] = []
         self._live: dict = {}
-        self._live_at: dict = {}
+        self._next_live_at: dict[str, float] = {}
         self._missing: dict = {}  # (auth_index, url) -> last missing windows, so each change logs once
         self._ok_at = 0.0
         self._up = False
@@ -348,7 +368,7 @@ class CpamcSource:
             idx = "t3:" + (choice.profile or "signed-out")
             sig = antigravity.token_signature(choice.token)
             if sig is not None and sig != self._direct_sigs.get(idx) and not (self._live.get(idx) or {}).get("probe_ok"):
-                self._live_at.pop(idx, None)
+                self._next_live_at.pop(idx, None)
             self._direct_sigs[idx] = sig
             if choice.token is None:
                 log.warn("cpamc.direct_no_login", provider=prov, reason=choice.reason)
@@ -418,6 +438,11 @@ class CpamcSource:
                 log.warn("cpamc.live_error", provider=acc.get("provider"), err=type(e).__name__)
                 continue
             status = out.get("status_code")
+            if status == 429:
+                retry_after = _retry_after_seconds(out.get("header") or {})
+                log.warn("cpamc.rate_limited", provider=acc.get("provider"),
+                         retry_s=round(max(LIVE_EVERY_S, retry_after)))
+                return {"windows": None, "retry_after": retry_after}
             if status in (401, 403):
                 return {"windows": None, "auth_failed": True}
             if status != 200:
@@ -467,7 +492,7 @@ class CpamcSource:
                 log.warn("cpamc.direct_error", err=type(e).__name__)
         indices = {a.get("auth_index") for a in accounts if a.get("auth_index") and not a.get("disabled")}
         live = {idx: value for idx, value in self._live.items() if idx in indices}
-        self._live_at = {idx: value for idx, value in self._live_at.items() if idx in indices}
+        self._next_live_at = {idx: value for idx, value in self._next_live_at.items() if idx in indices}
         self._direct_tokens = {idx: value for idx, value in self._direct_tokens.items() if idx in indices}
         self._direct_access = {idx: value for idx, value in self._direct_access.items() if idx in indices}
         self._direct_sigs = {idx: value for idx, value in self._direct_sigs.items() if idx in indices}
@@ -476,14 +501,16 @@ class CpamcSource:
             idx = a.get("auth_index")
             if a.get("disabled") or not prof or not idx:
                 continue
-            if now - self._live_at.get(idx, 0) >= LIVE_EVERY_S:
+            if now >= self._next_live_at.get(idx, 0):
                 try:
                     res = self._live_one(a, prof)
                 except Exception as e:
                     log.warn("cpamc.probe_failed", provider=a.get("provider"), err=type(e).__name__)
                     res = {"windows": None}
+                completed_at = time.time()
+                self._next_live_at[idx] = completed_at + max(LIVE_EVERY_S, res.get("retry_after", 0))
                 if res.get("probe_ok") and res.get("windows"):
-                    res["checked_at"] = time.time()
+                    res["checked_at"] = completed_at
                 else:
                     # A failed probe retains the measurement, never its claim of freshness.
                     res = {**live.get(idx, {}), "probe_ok": False,
@@ -491,7 +518,6 @@ class CpamcSource:
                 if res.get("rc", 0) > 0 and "rx" not in res and "rx" in live.get(idx, {}):
                     res["rx"] = live[idx]["rx"]  # expiry lookup failed this round; keep the last one
                 live[idx] = res
-                self._live_at[idx] = time.time()
         with self._lock:
             self._accounts, self._live, self._up, self._ok_at = accounts, live, up, now
         log.event("cpamc.poll", accounts=len(accounts))

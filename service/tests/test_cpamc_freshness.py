@@ -62,6 +62,22 @@ class QuotaFreshnessTests(unittest.TestCase):
         line = self.poll(NOW+602)
         self.assertEqual((line['qa'], line['qs'], line['attn']), (0, 0, 0))
 
+    def test_claude_rate_limit_waits_per_account_then_resumes(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        self.accounts[:] = [{'auth_index': index, 'provider': 'claude'} for index in ('limited', 'healthy')]
+        del self.src._live_one
+        success = {'status_code': 200, 'body': {'five_hour': {'utilization': 25}}}
+        limited = {'status_code': 429, 'header': {'Retry-After': ['2400']}}
+        responses = [success, success, limited, success, success, success, success]
+        with patch.object(self.src, '_api_call', side_effect=responses) as probe:
+            self.assertEqual(self.poll(NOW)['qs'], 0)
+            self.assertEqual(self.poll(NOW+300)['qs'], 1)
+            self.assertEqual(self.poll(NOW+600)['qs'], 1)
+            self.assertEqual(self.src._live['limited']['checked_at'], NOW)
+            self.assertEqual(self.src._live['healthy']['checked_at'], NOW+600)
+            self.assertEqual([call.args[0]['auth_index'] for call in probe.call_args_list[4:]], ['healthy'])
+            self.assertEqual(self.poll(NOW+2700)['qs'], 0)
+
     def test_time_alone_expires_reading(self):
         self.poll(NOW)
         with patch.object(cpamc.time, 'time', return_value=NOW+361):
