@@ -186,11 +186,12 @@ def header_windows(provider: str, signals: dict) -> list[dict]:
     """Fallback: rate-limit headers CPAMC observed on the account's last request."""
     out = []
     if provider == "claude":
+        signals = {name.lower(): value for name, value in signals.items()}
         for lab, key, ln in (("5h", "5h", 18000), ("7d", "7d", 604800)):
-            u = signals.get(f"Anthropic-Ratelimit-Unified-{key}-Utilization")
+            u = signals.get(f"anthropic-ratelimit-unified-{key}-utilization")
             if u is not None:
                 out.append({"pool": "main", "label": lab, "rem": 100 - float(u) * 100,
-                            "reset": _epoch(signals.get(f"Anthropic-Ratelimit-Unified-{key}-Reset")), "len": ln})
+                            "reset": _epoch(signals.get(f"anthropic-ratelimit-unified-{key}-reset")), "len": ln})
     elif provider == "codex":
         for side in ("Primary", "Secondary"):
             mins = float(signals.get(f"X-Codex-{side}-Window-Minutes") or 0)
@@ -229,6 +230,33 @@ def _claude_quota_reset(headers: dict, now: float) -> float:
         if math.isfinite(reset) and reset > now:
             reset_at = max(reset_at, reset)
     return reset_at
+
+
+def _confirmed_claude_windows(account: dict, now: float) -> list[dict]:
+    """Use CPAMC's Anthropic observations while a confirmed limit still applies."""
+    signals = {name.lower(): value for name, value in
+               ((account.get("quota") or {}).get("signals") or {}).items()}
+    if not _claude_quota_reset(signals, now):
+        return []
+    try:
+        windows = header_windows("claude", signals)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return []
+    if len(windows) != 2 or any(not 0 <= w["rem"] <= 100 for w in windows):
+        return []
+    short, weekly = windows
+    for window in windows:
+        status = signals.get(f"anthropic-ratelimit-unified-{window['label']}-status")
+        if status == "rejected" and math.isfinite(window["reset"]) and window["reset"] > now:
+            window["rem"] = 0.0
+    if not math.isfinite(weekly["reset"]) or weekly["reset"] <= now:
+        return []
+    if weekly["rem"] == 0:
+        if not math.isfinite(short["reset"]) or short["reset"] <= now:
+            short["reset"] = weekly["reset"]
+    elif not math.isfinite(short["reset"]) or short["reset"] <= now:
+        return []
+    return windows
 
 
 def _exhaust_short_windows(wins: list[dict]) -> list[dict]:
@@ -278,23 +306,28 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
         prof = profiles.get(prov, {})
         tile = prof.get("tile", {})
         pools = tile.get("pools") or [{"id": "main", "label": NAMES.get(prov, prov.title())}]
-        observed = [(live.get(a.get("auth_index")) or {}).get("checked_at") for a in accs]
-        age = int(max(0, now - min(observed))) if all(observed) else -1
-        stale = age < 0 or age > QUOTA_STALE_S or (bool(prof.get("request")) and any(
-                not (live.get(a.get("auth_index")) or {}).get("probe_ok") for a in accs
-            ))
-        attn = any(
-            entry.get("auth_failed") or (needs_attention(a) and not entry.get("probe_ok"))
-            for a in accs for entry in [live.get(a.get("auth_index")) or {}]
-        )
+        observed = []
+        failed = attn = False
         per_acc = []
         for a in accs:
             entry = live.get(a.get("auth_index")) or {}
-            wins = entry.get("windows")
-            if wins is None:
-                wins = header_windows(prov, (a.get("quota") or {}).get("signals") or {})
+            confirmed = (_confirmed_claude_windows(a, now)
+                         if prov == "claude" and entry.get("quota_reset_at", 0) > now else [])
+            if confirmed:
+                wins = confirmed
+            else:
+                observed.append(entry.get("checked_at"))
+                failed |= not entry.get("probe_ok")
+                wins = entry.get("windows")
+                if wins is None:
+                    wins = header_windows(prov, (a.get("quota") or {}).get("signals") or {})
+            attn |= bool(entry.get("auth_failed")) or (needs_attention(a) and not entry.get("probe_ok"))
             wins = apply_cooldowns(wins or [], a.get("cooldowns"), prof.get("cooldown_pools"), now)
             per_acc.append(_exhaust_short_windows(wins))
+        # A confirmed quota limit is valid until its reset. Age the remaining
+        # readings by their probe timestamps without restamping the cached data.
+        age = int(max(0, now - min(observed, default=now))) if all(observed) else -1
+        stale = age < 0 or age > QUOTA_STALE_S or (bool(prof.get("request")) and failed)
         out_pools = []
         for pl in pools[:3]:
             labels = []

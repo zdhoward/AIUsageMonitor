@@ -1,5 +1,9 @@
 # Catchup ledger (2026-11-13)
 
+## Confirmed Claude quotas on the display (2026-12-02)
+- [x] Use Anthropic's confirmed exhausted windows as quota data while probes are deferred.
+- [x] Verify both reset types and expiry with focused checks. Live health shows four Claude accounts as current, and the physical display shows 41% short-window and 16% weekly remaining with a green quota indicator.
+
 ## Claude quota reset scheduling (2026-12-02)
 - [x] Use CPAMC's exhausted Claude window reset times to defer quota probes, including after restart.
 - [x] Verify short and weekly resets, healthy-account polling, and the live retry deadlines. Live health reports two deferred Claude accounts and the next retry at 10:20 p.m. Toronto time. Confirmed COM6 acknowledgments and inspected the display capture.

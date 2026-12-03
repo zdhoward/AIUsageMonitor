@@ -127,6 +127,32 @@ class QuotaFreshnessTests(unittest.TestCase):
             probe.assert_called_once()
             self.assertEqual(self.src.quota_rate_limits(), {})
 
+    def test_confirmed_claude_quota_is_current_until_its_reset(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        prefix = 'Anthropic-Ratelimit-Unified-'
+        for limit in ('5h', '7d'):
+            with self.subTest(limit=limit):
+                reset = NOW+7200
+                signals = {
+                    prefix + 'Status': 'rejected',
+                    prefix + '5h-Status': 'rejected' if limit == '5h' else 'allowed',
+                    prefix + '5h-Reset': str(int(reset if limit == '5h' else NOW-60)),
+                    prefix + '5h-Utilization': '1' if limit == '5h' else '0',
+                    prefix + '7d-Status': 'rejected' if limit == '7d' else 'allowed',
+                    prefix + '7d-Reset': str(int(reset if limit == '7d' else NOW+86400)),
+                    prefix + '7d-Utilization': '1' if limit == '7d' else '0.66',
+                }
+                self.accounts[:] = [{
+                    'auth_index': limit, 'provider': 'claude', 'quota': {'signals': signals},
+                }]
+                with patch.object(self.src, '_live_one', return_value={'windows': None}) as probe:
+                    group = self.poll(reset-1)['g'][0]
+                    self.assertEqual(group['st'], 0)
+                    self.assertEqual([w['r'] for w in group['p'][0]['w']], [0, 34 if limit == '5h' else 0])
+                    probe.assert_not_called()
+                    self.assertEqual(self.poll(reset)['g'][0]['st'], 1)
+                    probe.assert_called_once()
+
     def test_startup_unknown_is_not_zero_age(self):
         self.src._live_one = lambda *a: {'windows': None}
         line = self.poll(NOW)

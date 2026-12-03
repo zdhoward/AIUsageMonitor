@@ -132,6 +132,9 @@ reset for the rejected window, the monitor defers that account until the reset.
 If both windows are rejected, it waits for the later reset. An explicit longer
 `Retry-After` from the quota endpoint still applies. The object contains no
 account identifiers and is empty when no accounts have a reported rate limit.
+For Claude accounts with complete Anthropic quota headers, a confirmed active
+limit counts as a valid reading until reset. The quota age tracks the oldest
+account that still needs a live reading, or zero if all limits are confirmed.
 
 Example:
 
