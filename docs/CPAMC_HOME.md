@@ -81,3 +81,8 @@ Body: `{"auth_index", "method", "url", "header", "data"?}`. CPAMC substitutes th
 - **antigravity:** `retrieveUserQuotaSummary`, see T-031.
 - **xai:** `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`, headers `Authorization: Bearer $TOKEN$`, `X-XAI-Token-Auth: xai-grok-cli`, `x-grok-client-version: 1.0.13` (older versions get 426). Returns the weekly period `end` (the reset) but no used/limit for this SuperGrok account: percent unknown, reset known.
 Observed headers in auth-files remain the fallback.
+
+For Claude, complete Anthropic quota headers can provide current readings while
+an account is under a confirmed limit. The monitor waits until that window
+resets, or longer if instructed by `Retry-After`. Other accounts continue
+polling. See [health diagnostics](PROTOCOL.md#http-api) for retry status.

@@ -2,6 +2,7 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| HANDOFF.md, docs/PROJECT_LOG.md, docs/CPAMC_HOME.md, tasks/todo.md, docs/MY_CHANGES.md | Reconcile the deployed serial and quota fixes, live verification and the remaining rollover observation. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, docs/MY_CHANGES.md, tasks/todo.md, tasks/lessons.md | Show confirmed Claude limits as current quota through their reset and verify the display. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, tasks/todo.md, docs/MY_CHANGES.md | Defer Claude quota probes until CPAMC's confirmed reset and expose the deadline in health status. | 2026-12-02 |
 | service/aimon/serial_link.py, service/tests/test_serial_link.py | Keep USB reconnect deadlines fixed and cover failed opens and writes with an offline clock. | 2026-12-02 |

@@ -1,3 +1,12 @@
+# USB recovery and Claude Proxy quota (2026-12-02)
+
+- Current deployment is the scheduled aimon service on this PC from `my-setup`, with implementation through `1ba5e01`. The ESP32 on COM6 still runs firmware 1.16.0. Antigravity quota calls remain off.
+- USB now retries after failed opens and writes without moving the deadline while waiting (`5ff1562`). The Windows error that caused the initial disconnect was not identified.
+- Claude polls honor `Retry-After` and defer through the confirmed Anthropic reset (`d443dd1`, `7c78ddb`). Complete Anthropic quota headers can supply current readings for accounts still under a confirmed limit (`1ba5e01`). The service keeps polling unaffected accounts. Anonymous retry deadlines appear in `/healthz` (`6720a6e`).
+- Focused checks covered the serial retry loop, quota freshness, and deadline handling. Live health and the [display capture](build/claude-current-quota.png) confirmed four Claude accounts, a green quota indicator, and fresh COM6 acknowledgments. The capture is an ignored local artifact. The full suite was not run.
+- At wrapup, two Claude accounts remained under confirmed limits. The next probe was scheduled for 10:20 p.m. Toronto time. To verify the actual rollover, check `/healthz` after that time for the deferred account count and quota freshness. The scheduled retry is automatic.
+- New-ref pushes now check the commits introduced to the destination (`dc91eca`). The first push of `my-setup` passed both hooks. The full-history audit still rejects the inherited attribution issue. No open PRs at wrapup. Service and hook changes only, with no firmware flash or release tag.
+
 # Antigravity quota calls off by default (2026-12-01)
 
 - Owner decision: no Google calls with agy's login, to avoid another account suspension. `antigravity_enabled` now defaults to `false` (`service/aimon/config.py`, example config) and also gates the Proxy home's `"direct": "t3"` group (`CpamcSource(direct_enabled=...)` in `cpamc.py`, wired in `server.py`). CPAMC Antigravity auth files stay stripped, so nothing reaches Google by either route. Antigrav no longer appears on either page; opting back in is `"antigravity_enabled": true` in `service/aimon.config.json`.

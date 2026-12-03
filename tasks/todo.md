@@ -3,6 +3,7 @@
 ## Confirmed Claude quotas on the display (2026-12-02)
 - [x] Use Anthropic's confirmed exhausted windows as quota data while probes are deferred.
 - [x] Verify both reset types and expiry with focused checks. Live health shows four Claude accounts as current, and the physical display shows 41% short-window and 16% weekly remaining with a green quota indicator.
+- [ ] Observe the first live probe after the confirmed 10:20 p.m. Toronto reset. Use `/healthz` to check the deferred count and quota freshness.
 
 ## Claude quota reset scheduling (2026-12-02)
 - [x] Use CPAMC's exhausted Claude window reset times to defer quota probes, including after restart.
@@ -18,7 +19,7 @@
 - [x] Compare the Antigravity change with the Claude polling path and check the four Claude quota responses.
 - [x] Honor the upstream retry time per account while retaining the last successful observation during polling.
 - [x] Verify the deferred retry and recovery with a focused regression check. Restart the scheduled service and confirm the live rate-limit event, COM6 acknowledgments and the Proxy page.
-- The fourth Claude quota request is rate-limited upstream. The service logged a retry around 5 p.m. local time. The live tile remains stale until a successful response.
+- Superseded by the confirmed quota fallback above. During initial diagnosis the quota endpoint returned HTTP 429 and the tile still showed stale.
 
 ## Antigravity quota calls off by default (2026-12-01)
 - [x] Audit which Google endpoints the display calls (read-only quota only; duplicate Console + Proxy checks).

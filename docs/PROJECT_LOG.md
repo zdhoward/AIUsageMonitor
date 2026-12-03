@@ -1,5 +1,11 @@
 # Project log
 
+## 2026-12-02: USB reconnect and Claude Proxy quota
+
+- Fixed a serial retry loop that postponed reconnects indefinitely while waiting (`5ff1562`). Verified failed open and failed write recovery with a simulated clock and confirmed live COM6 acknowledgments after deployment.
+- Use Anthropic's confirmed quota headers while affected Claude accounts wait for their reset. Honor `Retry-After` and expose anonymous per-provider retry deadlines in health status. Verified short and weekly limit handling with focused checks. Live capture showed four Claude accounts, 41% of the short window and 16% of the weekly window remaining, with the green freshness indicator.
+- New-ref attribution checks now exclude commits already reachable on the destination (`dc91eca`). Verified a real push and confirmed the manual full-history audit still catches historical violations. Service-only deployment and hook changes. No release tag or firmware flash.
+
 ## 2026-12-01: Antigravity quota calls off by default
 
 - Audit: the display only called read-only quota endpoints (`fetchAvailableModels`, `retrieveUserQuotaSummary` on `daily-cloudcode-pa`, fallback `cloudcode-pa`), but the Console reader and the Proxy home each probed separately (~3 calls per 5 min) with the agy user agent.
