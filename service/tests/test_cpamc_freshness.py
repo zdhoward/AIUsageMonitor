@@ -89,6 +89,44 @@ class QuotaFreshnessTests(unittest.TestCase):
             line = self.src.line()
         self.assertEqual((line['qa'], line['qs']), (361, 1))
 
+    def test_claude_waits_for_all_rejected_windows_after_startup(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        prefix = 'Anthropic-Ratelimit-Unified-'
+        signals = {prefix + 'Status': 'rejected',
+                   prefix + '5h-Status': 'rejected', prefix + '5h-Reset': str(int(NOW+3600)),
+                   prefix + '7d-Status': 'rejected', prefix + '7d-Reset': str(int(NOW+7200))}
+        self.accounts[:] = [
+            {'auth_index': 'limited', 'provider': 'claude', 'quota': {'signals': signals}},
+            {'auth_index': 'healthy', 'provider': 'claude'},
+        ]
+        success = {'windows': self.windows, 'probe_ok': True}
+        with patch.object(self.src, '_live_one', return_value=success) as probe:
+            for at in (NOW, NOW+3600, NOW+7199):
+                self.poll(at)
+                self.assertEqual(self.src.quota_rate_limits(), {
+                    'claude': {'accounts': 1, 'next_retry_at': NOW+7200},
+                })
+            self.assertEqual([call.args[0]['auth_index'] for call in probe.call_args_list], ['healthy'] * 3)
+            self.assertEqual(self.poll(NOW+7200)['qs'], 0)
+            self.assertEqual(probe.call_args.args[0]['auth_index'], 'limited')
+            self.assertEqual(self.src.quota_rate_limits(), {})
+
+    def test_claude_uses_short_reset_and_can_react_to_new_signals(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        prefix = 'Anthropic-Ratelimit-Unified-'
+        signals = {prefix + 'Status': 'rejected',
+                   prefix + '5h-Status': 'rejected', prefix + '5h-Reset': str(int(NOW+1200)),
+                   prefix + '7d-Status': 'allowed', prefix + '7d-Reset': str(int(NOW+7200))}
+        self.accounts[:] = [{'auth_index': 'limited', 'provider': 'claude', 'quota': {'signals': signals}}]
+        with patch.object(self.src, '_live_one', return_value={'windows': self.windows, 'probe_ok': True}) as probe:
+            self.poll(NOW)
+            self.assertEqual(self.src.quota_rate_limits()['claude']['next_retry_at'], NOW+1200)
+            probe.assert_not_called()
+            signals[prefix + 'Status'] = 'allowed'
+            self.assertEqual(self.poll(NOW+5)['qs'], 0)
+            probe.assert_called_once()
+            self.assertEqual(self.src.quota_rate_limits(), {})
+
     def test_startup_unknown_is_not_zero_age(self):
         self.src._live_one = lambda *a: {'windows': None}
         line = self.poll(NOW)

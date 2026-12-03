@@ -125,11 +125,13 @@ Default base URL: `http://127.0.0.1:8797`. JSON responses use `Cache-Control: no
 Unknown routes return 404, except POST requests with serial disabled return 409 after MINT route handling. MINT works in HTTP-only mode. There is no HTTP route to force a provider refresh. Health `ok: true` is service liveness; inspect `source_errors` and timestamps for data health.
 
 `proxy_quota_rate_limits` is an object keyed by provider. Each entry gives the
-number of active accounts whose latest quota probe returned HTTP 429
-(`accounts`) and the earliest scheduled retry among them (`next_retry_at`, Unix
-seconds). It contains no account identifiers and is empty when no accounts have
-a reported rate limit. A successful probe or a different probe outcome clears
-that account's rate limit entry.
+number of active accounts with a reported rate limit (`accounts`) and the
+earliest scheduled retry among them (`next_retry_at`, Unix seconds).
+For Claude, when CPAMC's Anthropic headers show a rejected quota and a future
+reset for the rejected window, the monitor defers that account until the reset.
+If both windows are rejected, it waits for the later reset. An explicit longer
+`Retry-After` from the quota endpoint still applies. The object contains no
+account identifiers and is empty when no accounts have a reported rate limit.
 
 Example:
 

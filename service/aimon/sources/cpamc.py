@@ -212,6 +212,25 @@ def needs_attention(acc: dict) -> bool:
             or bool(msg))
 
 
+def _claude_quota_reset(headers: dict, now: float) -> float:
+    """Return the latest future reset among explicitly rejected Claude windows."""
+    signals = {name.lower(): value for name, value in headers.items()}
+    prefix = "anthropic-ratelimit-unified-"
+    if signals.get(prefix + "status") != "rejected":
+        return 0.0
+    reset_at = 0.0
+    for window in ("5h", "7d"):
+        if signals.get(f"{prefix}{window}-status") != "rejected":
+            continue
+        try:
+            reset = _epoch(signals.get(f"{prefix}{window}-reset"))
+        except (OverflowError, OSError):
+            continue
+        if math.isfinite(reset) and reset > now:
+            reset_at = max(reset_at, reset)
+    return reset_at
+
+
 def _exhaust_short_windows(wins: list[dict]) -> list[dict]:
     """A pool whose 7d window has 0% left cannot use its 5h window either."""
     dead = {w["pool"] for w in wins if w["label"] in ("7d", "weekly") and w["rem"] is not None and w["rem"] <= 0}
@@ -498,10 +517,19 @@ class CpamcSource:
         self._direct_access = {idx: value for idx, value in self._direct_access.items() if idx in indices}
         self._direct_sigs = {idx: value for idx, value in self._direct_sigs.items() if idx in indices}
         for a in accounts:
-            prof = self.profiles.get(a.get("provider"))
+            provider = a.get("provider")
+            prof = self.profiles.get(provider)
             idx = a.get("auth_index")
             if a.get("disabled") or not prof or not idx:
                 continue
+            if provider == "claude":
+                reset_at = _claude_quota_reset((a.get("quota") or {}).get("signals") or {}, now)
+                entry = live.get(idx, {})
+                if reset_at or "quota_reset_at" in entry:
+                    live[idx] = {**entry, "quota_reset_at": reset_at}
+                if reset_at:
+                    self._next_live_at[idx] = entry.get("rate_limit_retry_at") or 0
+                    continue
             if now >= self._next_live_at.get(idx, 0):
                 try:
                     res = self._live_one(a, prof)
@@ -540,12 +568,13 @@ class CpamcSource:
         self._stop.set()
 
     def quota_rate_limits(self) -> dict:
-        """Summarize the latest upstream 429 per account without identifying it."""
+        """Summarize upstream rate limits and quota resets by provider."""
         limits = {}
         with self._lock:
             for account in self._accounts:
-                retry_at = self._live.get(account.get("auth_index"), {}).get("rate_limit_retry_at")
-                if retry_at is None:
+                entry = self._live.get(account.get("auth_index"), {})
+                retry_at = max(entry.get("rate_limit_retry_at") or 0, entry.get("quota_reset_at", 0))
+                if not retry_at:
                     continue
                 retry_at = math.ceil(retry_at)
                 group = limits.setdefault(account["provider"], {"accounts": 0, "next_retry_at": retry_at})

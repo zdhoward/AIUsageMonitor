@@ -1,5 +1,9 @@
 # Catchup ledger (2026-11-13)
 
+## Claude quota reset scheduling (2026-12-02)
+- [x] Use CPAMC's exhausted Claude window reset times to defer quota probes, including after restart.
+- [x] Verify short and weekly resets, healthy-account polling, and the live retry deadlines. Live health reports two deferred Claude accounts and the next retry at 10:20 p.m. Toronto time. Confirmed COM6 acknowledgments and inspected the display capture.
+
 ## Display incident follow-up (2026-12-02)
 - [x] Keep the USB retry deadline fixed while waiting. Verify recovery after a failed open and after a serial write error with a simulated clock.
 - [x] Check newly introduced history for new refs. Verify the attribution check against the existing remote and preserve the full-history audit.

@@ -2,6 +2,7 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, tasks/todo.md, docs/MY_CHANGES.md | Defer Claude quota probes until CPAMC's confirmed reset and expose the deadline in health status. | 2026-12-02 |
 | service/aimon/serial_link.py, service/tests/test_serial_link.py | Keep USB reconnect deadlines fixed and cover failed opens and writes with an offline clock. | 2026-12-02 |
 | scripts/attribution_guard.py, docs/recipes/contributor-attribution.md | Check history introduced by new remote refs while preserving the full-history audit. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/aimon/server.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, docs/SETUP.md, docs/MY_CHANGES.md, tasks/todo.md | Report anonymous quota rate limits and retry deadlines and record verification. | 2026-12-02 |
