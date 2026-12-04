@@ -89,6 +89,52 @@ class QuotaFreshnessTests(unittest.TestCase):
             line = self.src.line()
         self.assertEqual((line['qa'], line['qs']), (361, 1))
 
+    def test_claude_partial_pool_excludes_cached_failures_until_recovery(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        self.accounts[:] = [{'auth_index': index, 'provider': 'claude'}
+                            for index in ('auth', 'healthy', 'limited', 'overdue')]
+        del self.src._live_one
+
+        def usage(used, reset):
+            return {'status_code': 200, 'body': {
+                'five_hour': {'utilization': used, 'resets_at': reset},
+                'seven_day': {'utilization': used, 'resets_at': reset},
+            }}
+
+        cached = usage(100, NOW+3600)
+        current = usage(25, NOW+7200)
+        limited = {'status_code': 429, 'header': {'Retry-After': ['600']}}
+        with patch.object(self.src, '_api_call', side_effect=[
+            cached, cached, cached, cached, {'status_code': 401}, current, limited,
+            current, current, current, current,
+        ]):
+            self.assertEqual(self.poll(NOW)['qs'], 0)
+            self.src._next_live_at['overdue'] = NOW+905
+            self.poll(NOW+305)
+            line = self.poll(NOW+366)
+            group = line['g'][0]
+            for window in group['p'][0]['w']:
+                self.assertEqual((window['r'], window['z']), (75, NOW+7200))
+                self.assertEqual(window['q'], [[0, NOW+3600], [75, NOW+7200],
+                                               [0, NOW+3600], [0, NOW+3600]])
+            self.assertEqual((line['qs'], group['qc'], group['qf']), (1, 1, 0b0010))
+            group = self.poll(NOW+905)['g'][0]
+            self.assertEqual((group['st'], group['qc']), (0, 4))
+
+    def test_claude_partial_pool_retains_a_window_only_cached_accounts_report(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        self.accounts[:] = [{'auth_index': index, 'provider': 'claude'} for index in ('cached', 'current')]
+        self.src._live_one = lambda *_: {'windows': [
+            *self.windows, {'pool': 'main', 'label': '7d', 'rem': 18, 'reset': NOW+7200, 'len': 604800},
+        ], 'probe_ok': True}
+        self.poll(NOW)
+        self.src._live_one = lambda account, _: (
+            {'windows': self.windows, 'probe_ok': True} if account['auth_index'] == 'current' else {'windows': None}
+        )
+        windows = self.poll(NOW+305)['g'][0]['p'][0]['w']
+        self.assertNotIn('st', windows[0])
+        self.assertEqual((windows[1]['r'], windows[1]['z'], windows[1]['st']), (18, NOW+7200, 1))
+
     def test_claude_waits_for_all_rejected_windows_after_startup(self):
         self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
         prefix = 'Anthropic-Ratelimit-Unified-'

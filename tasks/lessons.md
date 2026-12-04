@@ -1,5 +1,7 @@
 # Lessons
 
+- 2026-12-04: **When the display goes stale, verify the next live quota refresh.** A clearer badge is secondary to current readings. Check enabled accounts against upstream quota responses and confirm the physical display receives fresh values after a scheduled poll. Keep cached and current readings distinguishable when only part of a pool refreshes.
+
 - 2026-11-22: **Start integration repairs from the supported setup.** When an
   owner asks to make a standard proxy integration work, consult official client
   setup guidance and apply its normal configuration before spending many calls

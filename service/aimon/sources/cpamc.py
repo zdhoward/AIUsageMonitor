@@ -309,25 +309,31 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
         observed = []
         failed = attn = False
         per_acc = []
+        fresh = []
+        requires_probe = bool(prof.get("request"))
         for a in accs:
             entry = live.get(a.get("auth_index")) or {}
+            checked_at = entry.get("checked_at")
             confirmed = (_confirmed_claude_windows(a, now)
                          if prov == "claude" and entry.get("quota_reset_at", 0) > now else [])
             if confirmed:
                 wins = confirmed
             else:
-                observed.append(entry.get("checked_at"))
+                observed.append(checked_at)
                 failed |= not entry.get("probe_ok")
                 wins = entry.get("windows")
                 if wins is None:
                     wins = header_windows(prov, (a.get("quota") or {}).get("signals") or {})
+            fresh.append(bool(confirmed or (checked_at and int(now - checked_at) <= QUOTA_STALE_S
+                                            and (entry.get("probe_ok") or not requires_probe))))
             attn |= bool(entry.get("auth_failed")) or (needs_attention(a) and not entry.get("probe_ok"))
             wins = apply_cooldowns(wins or [], a.get("cooldowns"), prof.get("cooldown_pools"), now)
             per_acc.append(_exhaust_short_windows(wins))
         # A confirmed quota limit is valid until its reset. Age the remaining
         # readings by their probe timestamps without restamping the cached data.
         age = int(max(0, now - min(observed, default=now))) if all(observed) else -1
-        stale = age < 0 or age > QUOTA_STALE_S or (bool(prof.get("request")) and failed)
+        stale = age < 0 or age > QUOTA_STALE_S or (requires_probe and failed)
+        current_count = sum(fresh)
         out_pools = []
         for pl in pools[:3]:
             labels = []
@@ -338,25 +344,22 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
             labels.sort(key=lambda x: x[1])
             ws = []
             for lab, _ in labels[:2]:
-                rems, resets, known, texts, detail = [], [], False, [], []
-                for wins in per_acc:
+                cached, current_hits, detail = [], [], []
+                for wins, current in zip(per_acc, fresh):
                     hit = next((w for w in wins if w["pool"] == pl["id"] and w["label"] == lab), None)
                     detail.append([_pct(hit["rem"]) if hit and hit["rem"] is not None else -1,
                                    int(hit["reset"]) if hit and hit["reset"] else 0])
-                    if hit is None or hit["rem"] is None:
-                        if hit and hit.get("text"):
-                            texts.append(hit["text"])
-                        if hit and hit["reset"] > now:
-                            resets.append(hit["reset"])
-                        rems.append(None)
-                        continue
-                    known = True
-                    rems.append(hit["rem"])
-                    if hit["reset"] > now:
-                        resets.append(hit["reset"])
-                vals = [r for r in rems if r is not None]
-                r = _pct(sum(vals) / len(vals)) if known and vals else -1
+                    if hit is not None:
+                        (current_hits if current else cached).append(hit)
+                # Retain the last displayable aggregate when this window has no current data.
+                hits = current_hits or cached
+                rems = [hit["rem"] for hit in hits if hit["rem"] is not None]
+                resets = [hit["reset"] for hit in hits if hit["reset"] > now]
+                texts = [hit["text"] for hit in hits if hit.get("text")]
+                r = _pct(sum(rems) / len(rems)) if rems else -1
                 win = {"l": lab, "r": r, "z": int(min(resets)) if resets else 0}
+                if not current_hits:
+                    win["st"] = 1
                 if len(accs) <= 8:
                     win["q"] = detail
                 if r < 0 and len(texts) == 1:
@@ -364,8 +367,10 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
                 ws.append(win)
             out_pools.append({"l": pl["label"], "w": ws})
         group = {"n": NAMES.get(prov, prov.title()), "c": len(accs), "a": int(bool(attn or stale)),
-                 "age": age, "st": int(stale),
+                 "age": age, "st": int(stale), "qc": current_count,
                  "ly": "m" if tile.get("layout") == "multi" else "r", "p": out_pools}
+        if len(accs) <= 8:
+            group["qf"] = sum(1 << i for i, current in enumerate(fresh) if current)
         # Banked manual resets per account, in sector order; -1 unknown.
         credits = [(live.get(a.get("auth_index")) or {}).get("rc", -1) for a in accs]
         if len(accs) <= 8 and (any(c >= 0 for c in credits) or prof.get("reset_inventory")):

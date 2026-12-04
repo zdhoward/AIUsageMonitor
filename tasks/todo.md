@@ -1,5 +1,12 @@
 # Catchup ledger (2026-11-13)
 
+## Claude quota goes stale overnight (2026-12-04)
+- [x] Capture the live failure and trace each Claude account through the retry and reset paths. Two accounts could return quota, one had an invalid refresh token, and one returned HTTP 429 on the standard quota endpoint.
+- [x] Reproduce the stale aggregate at the source boundary and use current accounts for the live totals. The replay went from 19% to the current 75%. Four focused checks passed, including recovery and a cached-only window.
+- [x] Flash the ESP32 and reload the installed service. Health showed current quota for all three enabled Claude accounts and both Codex accounts. Inspected the physical Proxy capture and verified a fresh COM6 acknowledgment.
+- [x] Confirm the first unattended quota refresh after restart. All three enabled Claude accounts refreshed at five minutes, the oldest observation was nine seconds old, and COM6 had just acknowledged a push.
+- [ ] Verify the next overnight cycle from `/healthz` before restarting. Compare enabled and current account counts, the oldest quota observation, and recorded retry deadlines.
+
 ## Confirmed Claude quotas on the display (2026-12-02)
 - [x] Use Anthropic's confirmed exhausted windows as quota data while probes are deferred.
 - [x] Verify both reset types and expiry with focused checks. Live health shows four Claude accounts as current, and the physical display shows 41% short-window and 16% weekly remaining with a green quota indicator.

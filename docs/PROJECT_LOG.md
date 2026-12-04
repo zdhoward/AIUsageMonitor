@@ -1,5 +1,11 @@
 # Project log
 
+## 2026-12-04: Keep live Proxy quota usable during account failures
+
+- Reproduced stale Claude readings caused by upstream quota access failures, with Codex and COM6 still healthy. Cached exhausted accounts diluted the live total and could contribute reset notices.
+- Use current observations for each aggregate when available and retain cached sector values. Replay showed 75% current instead of the mixed 19%, and rejoined recovered accounts automatically. A window with only cached readings remains visible without generating a reset notice.
+- Built and flashed the personal profile, restarted the scheduled service, inspected the physical display, and verified an unattended five-minute refresh across all three enabled Claude accounts. One Claude account was disabled in CPAMC by verification time. Overnight behavior is still unobserved.
+
 ## 2026-12-02: USB reconnect and Claude Proxy quota
 
 - Fixed a serial retry loop that postponed reconnects indefinitely while waiting (`5ff1562`). Verified failed open and failed write recovery with a simulated clock and confirmed live COM6 acknowledgments after deployment.

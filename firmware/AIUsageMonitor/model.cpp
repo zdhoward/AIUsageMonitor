@@ -370,6 +370,8 @@ bool parseProxy(const char* json, size_t len, ProxyData& out) {
     d.hasQuotaAge = g["age"].is<int32_t>();
     d.quotaAge = g["age"] | -1;
     d.stale = (g["st"] | 0) == 1;
+    d.currentQuotaCount = g["qc"] | d.c;
+    d.currentQuotaMask = g["qf"] | (uint8_t)0xff;
     d.multi = !strcmp(g["ly"] | "r", "m");
     for (JsonVariantConst v : g["rc"].as<JsonArrayConst>()) {
       if (d.nrc >= 8) break;
@@ -392,6 +394,7 @@ bool parseProxy(const char* json, size_t len, ProxyData& out) {
         const int r = w["r"] | -1;
         pw.r = r < 0 ? -1 : min(r, 100);
         pw.z = w["z"] | (uint32_t)0;
+        pw.stale = (w["st"] | 0) == 1;
         copyStr(pw.v, sizeof pw.v, w["v"]);
         for (JsonArrayConst account : w["q"].as<JsonArrayConst>()) {
           if (pw.nq >= 8) break;

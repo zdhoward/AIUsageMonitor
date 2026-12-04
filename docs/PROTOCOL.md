@@ -171,8 +171,9 @@ Profiles may mark a window `optional: true` when it is absent on supported plans
 turning an otherwise successful response stale; missing required windows still
 fail the probe. Unknown/header-only groups remain explicitly unverified.
 
-New firmware shows an amber `STALE` badge on affected groups and a `STALE quota`
-footer with the oldest observation age. Fresh footers read `Quota <age>`. Ages
+The display shows the current account count (for example `2/4`) for a partially
+current group and `STALE` when no accounts are current. The `STALE quota` footer
+still reports the oldest observation age. Fresh footers read `Quota <age>`. Ages
 advance on-device even if serial stops, and loss of the proxy stream still gets
 the existing red link warning. Legacy payloads without freshness fields retain
 the prior footer. `/healthz` and `/v1/status` expose the safe proxy payload under
@@ -182,6 +183,13 @@ of USB acknowledgements. `ok` remains service liveness.
 `ts` is an optional addition to the contract: the sender's current epoch. The ESP32 has no clock, so reset countdowns (`z - now`) show `--` unless `ts` is present. `tz` (optional, seconds) is the sender's local UTC offset including daylight saving; with `ts` it drives the header date and time (`Fri, Nov 6, 2026 9:27 AM`). Without `ts` the header clock is hidden; without `tz` it shows UTC.
 
 Each window may include `q`, an array of `[remaining, reset_epoch]` pairs in the same anonymous account order across all windows and pools in a group. The first element corresponds to account 1, clockwise from the top; `-1` is unknown and reset `0` is unknown. Order follows CPAMC's opaque auth index and can change if accounts are added, removed, or reidentified. No identifiers are sent. `r` averages known values and `z` is the earliest future reset; neither implies a refill after a deadline. At most eight accounts have sector detail. To stay within the 4095-byte line limit the service may omit `q` for whole groups, starting at the end; firmware then renders the aggregate. Old payloads without `q` remain valid and older firmware ignores it.
+
+`qc` is the number of accounts with current quota in a group. `qf` is a bitmask in
+`q` order, with bit 0 for account 1, and is present for up to eight accounts.
+Cached sectors use muted colors. Each window uses current accounts for `r` and
+`z` when available and adds `st: 1` when the aggregate uses cached readings only.
+Cached readings do not generate quota reset notices. Older firmware ignores
+`qc`, `qf`, and window-level `st`.
 
 A group may include `rc`, an array of banked manual limit resets per account in the same order as `q` (`-1` unknown, at most eight). The service fills it from a profile's `reset_credits` path (Codex: `rate_limit_reset_credits.available_count`). `wham/usage` reports counts only. On the `proxy` line (`g[].rx`), the service adds the soonest expiry per account as epoch seconds (`0` unknown), read from Codex `wham/rate-limit-reset-credits`. Older firmware ignores it.
 

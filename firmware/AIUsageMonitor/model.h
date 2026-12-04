@@ -114,6 +114,7 @@ struct ProxyWin {
   int8_t q[8]; // anonymous account remaining percentages, -1 unknown
   uint32_t qz[8]; // account reset epochs
   uint8_t nq = 0;
+  bool stale = false; // aggregate is entirely cached
 };
 struct ProxyPool {
   char l[8];   // pool label (Flash, Claude, Argon)
@@ -127,6 +128,8 @@ struct ProxyGroup {
   bool stale = false; // last quota refresh failed or observation is overdue
   bool hasQuotaAge = false;
   int32_t quotaAge = -1; // oldest successful quota observation, -1 unknown
+  uint8_t currentQuotaCount = 0;
+  uint8_t currentQuotaMask = 0xff; // bit per account with current quota, in sector order
   bool multi = false; // "m": double-wide tile, one mini ring set per pool
   ProxyPool p[3];
   uint8_t np = 0;

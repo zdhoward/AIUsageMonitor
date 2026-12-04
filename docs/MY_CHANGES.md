@@ -2,6 +2,7 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, firmware/AIUsageMonitor/model.cpp, firmware/AIUsageMonitor/model.h, firmware/AIUsageMonitor/ui.cpp, docs/PROTOCOL.md, tasks/todo.md, tasks/lessons.md, HANDOFF.md, docs/PROJECT_LOG.md, docs/MY_CHANGES.md | Keep Proxy percentages and reset notices useful when some accounts lose quota access, and record the deployment and unattended refresh. | 2026-12-04 |
 | HANDOFF.md, docs/PROJECT_LOG.md, docs/CPAMC_HOME.md, tasks/todo.md, docs/MY_CHANGES.md | Reconcile the deployed serial and quota fixes, live verification and the remaining rollover observation. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, docs/MY_CHANGES.md, tasks/todo.md, tasks/lessons.md | Show confirmed Claude limits as current quota through their reset and verify the display. | 2026-12-02 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, tasks/todo.md, docs/MY_CHANGES.md | Defer Claude quota probes until CPAMC's confirmed reset and expose the deadline in health status. | 2026-12-02 |

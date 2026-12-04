@@ -767,18 +767,20 @@ static void proxySplit(const ProxyPool& p, const ProxyWin*& outer, const ProxyWi
 // `onlyPool` >= 0 restricts it to that pool index (the multi tile uses pool 0, Flash).
 static int32_t proxyCooldown(const ProxyGroup& gr, uint32_t epoch, char* from = nullptr, size_t fromN = 0,
                              int onlyPool = -1) {
+  if (!gr.currentQuotaCount) return -1;
   int32_t best = -1;
   for (uint8_t i = 0; i < gr.np; ++i)
     for (uint8_t k = 0; k < gr.p[i].nw && (onlyPool < 0 || i == onlyPool); ++k) {
       const ProxyWin& w = gr.p[i].w[k];
-      if (eqNoCase(w.l, "5h")) continue;  // weekly cooldowns only
+      if (w.stale || eqNoCase(w.l, "5h")) continue;  // current weekly cooldowns only
       // Each account cools down on its own; the averaged `r` would hide one
       // exhausted account behind a healthy one.
       const uint8_t count = w.nq ? w.nq : 1;
       for (uint8_t a = 0; a < count; ++a) {
+        if (w.nq && !(gr.currentQuotaMask & (1 << a))) continue;
         const int left = w.nq ? w.q[a] : w.r;
         const uint32_t z = w.nq ? w.qz[a] : w.z;
-        if (left != 0 || !z) continue;
+        if (left != 0 || !z || (epoch && z <= epoch)) continue;
         const int32_t s = epoch && z > epoch ? (int32_t)(z - epoch) : 0;
         if (best >= 0 && s >= best) continue;
         best = s;
@@ -794,10 +796,18 @@ static int32_t proxyCooldown(const ProxyGroup& gr, uint32_t epoch, char* from = 
 // Staleness takes the account-count/icon space so narrow titles stay readable.
 static void proxyTitle(const ProxyGroup& gr, bool cooling, int x, int y, int w) {
   char b[8];
-  const bool stale = proxyGroupStale(gr, millis());
+  const uint32_t now = millis();
+  const bool stale = proxyGroupStale(gr, now);
   const int reserve = stale ? 36 : (gr.c ? 20 : 0) + (gr.a ? 16 : 0);
   const int nw = text(gr.n, x + 6, y + 2, 2, cooling ? C_AMBER : C_TEXT, TL_DATUM, w - 10 - reserve);
-  if (stale) text("STALE", x + w - 6, y + 7, 1, C_AMBER, TR_DATUM);
+  if (stale) {
+    const char* status = "STALE";
+    if (!proxyLinkDown(now) && gr.currentQuotaCount > 0 && gr.currentQuotaCount < gr.c) {
+      snprintf(b, sizeof b, "%u/%u", gr.currentQuotaCount, gr.c);
+      status = b;
+    }
+    text(status, x + w - 6, y + 7, 1, C_AMBER, TR_DATUM);
+  }
   else if (gr.c) {
     snprintf(b, sizeof b, "x%u", gr.c);
     text(b, x + 9 + nw, y + 7, 1, C_MUTED);
@@ -820,7 +830,8 @@ static void proxyArcPart(int cx, int cy, int r, int ir, int start, int end, uint
 }
 
 static void drawProxyArc(int cx, int cy, int r, int stroke, const ProxyWin* win,
-                         uint8_t count, uint16_t fillColor) {
+                         const ProxyGroup& group, uint16_t fillColor) {
+  const uint8_t count = group.c;
   if (!win || count < 2 || win->nq != count) {
     const int used = !win || win->r < 0 ? -1 : 100 - win->r;
     drawGridArc(cx, cy, r, stroke, used, used, fillColor);
@@ -835,8 +846,9 @@ static void drawProxyArc(int cx, int cy, int r, int stroke, const ProxyWin* win,
       for (int a = start; a < end; a += 20)
         proxyArcPart(cx, cy, r, ir, a, min(a + 8, end), C_MUTED);
     } else if (rem > 0) {
+      const bool current = group.currentQuotaMask & (1 << i);
       proxyArcPart(cx, cy, r, ir, start, start + (end - start) * rem / 100,
-                   fillColor ? fillColor : leftColor(rem));
+                   !current ? C_MUTED : (fillColor ? fillColor : leftColor(rem)));
     }
   }
 }
@@ -854,10 +866,11 @@ static void drawProxyTile(const ProxyGroup& gr, uint32_t epoch, int x, int y, in
   const int top = y + 19, bottom = y + h - 33;
   const int cx = x + w / 2, cy = (top + bottom) / 2;
   const int r = min((bottom - top) / 2, 24);
-  if (ow || !iw) drawProxyArc(cx, cy, r, 4, ow, gr.c, 0);  // single weekly window: inner ring only
-  drawProxyArc(cx, cy, r - 9, 4, iw, gr.c, UI_WEEKLY_COLOR);
-  drawGridLine(x, y + h - 32, w, so, C_TEXT, 0, 0, ow ? ow->v : nullptr);
-  drawGridLine(x, y + h - 17, w, si, UI_WEEKLY_COLOR ? UI_WEEKLY_COLOR : C_TEXT, UI_WEEKLY_COLOR, 0,
+  if (ow || !iw) drawProxyArc(cx, cy, r, 4, ow, gr, 0);  // single weekly window: inner ring only
+  drawProxyArc(cx, cy, r - 9, 4, iw, gr, UI_WEEKLY_COLOR);
+  drawGridLine(x, y + h - 32, w, so, C_TEXT, ow && ow->stale ? C_MUTED : 0, 0, ow ? ow->v : nullptr);
+  drawGridLine(x, y + h - 17, w, si, UI_WEEKLY_COLOR ? UI_WEEKLY_COLOR : C_TEXT,
+               iw && iw->stale ? C_MUTED : UI_WEEKLY_COLOR, 0,
                iw ? iw->v : nullptr);
 }
 
@@ -886,10 +899,11 @@ static void drawProxyMulti(const ProxyGroup& gr, uint32_t epoch, int x, int y, i
     const WinData* so = proxyWin(ow, epoch, od);
     const WinData* si = proxyWin(iw, epoch, id);
     const int cx = x + 4 + colW * i + colW / 2;
-    if (ow || !iw) drawProxyArc(cx, cy, r, 3, ow, gr.c, 0);  // a weekly-only pool has no outer ring
-    drawProxyArc(cx, cy, r - 7, 3, iw, gr.c, UI_WEEKLY_COLOR);
+    if (ow || !iw) drawProxyArc(cx, cy, r, 3, ow, gr, 0);  // a weekly-only pool has no outer ring
+    drawProxyArc(cx, cy, r - 7, 3, iw, gr, UI_WEEKLY_COLOR);
     text(gr.p[i].l, cx, cy + r + 2, 2, C_TEXT, TC_DATUM, colW - 2);
     const WinData* win[2] = {so, si};
+    const ProxyWin* raw[2] = {ow, iw};
     for (int k = 0; k < 2; ++k) {
       char b[14];
       uint16_t c = C_MUTED;
@@ -902,7 +916,7 @@ static void drawProxyMulti(const ProxyGroup& gr, uint32_t epoch, int x, int y, i
       else {
         const int left = 100 - min<int>(win[k]->u, 100);
         snprintf(b, sizeof b, "%s %d%%", win[k]->l, left);
-        c = k && UI_WEEKLY_COLOR ? UI_WEEKLY_COLOR : leftColor(left);
+        if (!raw[k]->stale) c = k && UI_WEEKLY_COLOR ? UI_WEEKLY_COLOR : leftColor(left);
       }
       text(b, cx, cy + r + 19 + k * 10, 1, c, TC_DATUM, colW - 2);
     }
@@ -960,13 +974,15 @@ static int collectProxyMsgs(uint32_t epoch, ProxyMsg* out, int cap, int& total) 
   const ProxyData& p = gProxy;
   for (uint8_t gi = 0; gi < p.ng; ++gi) {
     const ProxyGroup& gr = p.g[gi];
+    if (!gr.currentQuotaCount) continue;
     for (uint8_t pi = 0; pi < gr.np; ++pi) {
       const ProxyPool& pool = gr.p[pi];
       if (!pool.nw) continue;
       const ProxyWin& w = pool.w[pool.nw - 1];  // longest window = full reset
-      if (eqNoCase(w.l, "5h")) continue;
+      if (w.stale || eqNoCase(w.l, "5h")) continue;
       const int count = w.nq ? w.nq : 1;
       for (int ai = 0; ai < count; ++ai) {
+        if (w.nq && !(gr.currentQuotaMask & (1 << ai))) continue;
         const int left = w.nq ? w.q[ai] : w.r;
         const uint32_t z = w.nq ? w.qz[ai] : w.z;
         if (left <= 0 || !z || z <= epoch || z - epoch > MSG_USE_SOON_S) continue;

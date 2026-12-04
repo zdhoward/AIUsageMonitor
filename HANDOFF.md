@@ -1,3 +1,10 @@
+# Claude Proxy quota recovery (2026-12-04)
+
+- The scheduled service and the ESP32 were updated from `my-setup`. This morning the USB link and Codex quota were current while the Claude group held readings almost 24 hours old. Anthropic returned HTTP 429, and CPAMC reported an invalid refresh token for one account during diagnosis.
+- Current accounts now supply each displayed percentage and reset time when available. The display keeps cached readings muted and excludes them from reset notices. Health retains the stale warning until enabled accounts report current quota.
+- After deployment, CPAMC listed three enabled Claude accounts and one disabled account. At the first scheduled five-minute refresh, all three enabled Claude accounts reported current quota (67% short and 3% weekly), with a fresh COM6 acknowledgment and no pending quota backoff. The focused replay covered HTTP 401 and 429, unaffected-account updates, retained cache, and automatic recovery. Four focused checks passed. Built and flashed with hash verification.
+- Overnight behavior on the new build remains unobserved. On the next overnight check, inspect `/healthz` for Claude `c`, `qc`, `age` and `proxy_quota_rate_limits` before restarting anything. A disabled account only needs attention if it is meant to contribute again. No changes to CPAMC accounts were made by this patch.
+
 # USB recovery and Claude Proxy quota (2026-12-02)
 
 - Current deployment is the scheduled aimon service on this PC from `my-setup`, with implementation through `1ba5e01`. The ESP32 on COM6 still runs firmware 1.16.0. Antigravity quota calls remain off.
