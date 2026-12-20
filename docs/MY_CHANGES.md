@@ -2,6 +2,7 @@
 
 | File | What and why | Date |
 | --- | --- | --- |
+| service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, docs/PROTOCOL.md, HANDOFF.md, docs/MY_CHANGES.md | Recheck rejected Claude accounts every 15 minutes so an early reset clears the limit instead of waiting for the reported deadline. | 2026-12-19 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, firmware/AIUsageMonitor/ui.cpp, docs/PROTOCOL.md, HANDOFF.md, tasks/lessons.md, docs/MY_CHANGES.md | Stop Proxy countdowns and the burn pile from hiding a cached account's sooner reset, keep over-limit Claude accounts current, and log failed quota probes. | 2026-12-19 |
 | service/aimon/sources/cpamc.py, service/tests/test_cpamc_freshness.py, firmware/AIUsageMonitor/model.cpp, firmware/AIUsageMonitor/model.h, firmware/AIUsageMonitor/ui.cpp, docs/PROTOCOL.md, tasks/todo.md, tasks/lessons.md, HANDOFF.md, docs/PROJECT_LOG.md, docs/MY_CHANGES.md | Keep Proxy percentages and reset notices useful when some accounts lose quota access, and record the deployment and unattended refresh. | 2026-12-04 |
 | HANDOFF.md, docs/PROJECT_LOG.md, docs/CPAMC_HOME.md, tasks/todo.md, docs/MY_CHANGES.md | Reconcile the deployed serial and quota fixes, live verification and the remaining rollover observation. | 2026-12-02 |

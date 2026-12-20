@@ -34,6 +34,9 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".cpamc.env"
 ACCOUNTS_EVERY_S = 5.0  # local auth-files call only; live quota probes stay on LIVE_EVERY_S
 LIVE_EVERY_S = 300.0
 QUOTA_STALE_S = LIVE_EVERY_S + 60.0
+# A rejected Claude account is rechecked at this slower pace until its reset, so an
+# early reset (a banked reset spent, a provider-wide reset) is seen within minutes.
+LIMITED_EVERY_S = 900.0
 # Display order; the double-wide multi tile packs onto row 2.
 ORDER = ["claude", "codex", "xai", "antigravity"]
 NAMES = {"claude": "Claude", "codex": "Codex", "xai": "xAI", "antigravity": "Antigrav"}
@@ -230,6 +233,17 @@ def _claude_quota_reset(headers: dict, now: float) -> float:
         if math.isfinite(reset) and reset > now:
             reset_at = max(reset_at, reset)
     return reset_at
+
+
+def _claude_limit_lifted(headers: dict, windows: list[dict]) -> bool:
+    """True when a fresh usage probe shows quota left in every window CPAMC saw rejected."""
+    signals = {name.lower(): value for name, value in headers.items()}
+    rejected = [label for label in ("5h", "7d")
+                if signals.get(f"anthropic-ratelimit-unified-{label}-status") == "rejected"]
+    by_label = {w.get("label"): w for w in windows or []}
+    return bool(rejected) and all(
+        by_label.get(label, {}).get("rem") is not None and by_label[label]["rem"] >= 5
+        for label in rejected)
 
 
 def _confirmed_claude_windows(account: dict, now: float) -> list[dict]:
@@ -571,22 +585,37 @@ class CpamcSource:
             idx = a.get("auth_index")
             if a.get("disabled") or not prof or not idx:
                 continue
+            reset_at = 0.0
+            signals = (a.get("quota") or {}).get("signals") or {}
             if provider == "claude":
-                reset_at = _claude_quota_reset((a.get("quota") or {}).get("signals") or {}, now)
+                reset_at = _claude_quota_reset(signals, now)
                 entry = live.get(idx, {})
+                if reset_at and entry.get("early_reset_of") == reset_at:
+                    reset_at = 0.0  # a probe already saw this limit lift before its reset
+                if entry.get("quota_reset_at") and not reset_at:
+                    # The limit ended: read the new quota now, not on the slow pace.
+                    self._next_live_at[idx] = entry.get("rate_limit_retry_at") or 0
                 if reset_at or "quota_reset_at" in entry:
                     live[idx] = {**entry, "quota_reset_at": reset_at}
-                if reset_at:
-                    self._next_live_at[idx] = entry.get("rate_limit_retry_at") or 0
-                    continue
             if now >= self._next_live_at.get(idx, 0):
                 try:
-                    res = self._live_one(a, prof)
+                    res = dict(self._live_one(a, prof))
                 except Exception as e:
                     log.warn("cpamc.probe_failed", provider=a.get("provider"), err=type(e).__name__)
                     res = {"windows": None}
                 completed_at = time.time()
-                self._next_live_at[idx] = completed_at + max(LIVE_EVERY_S, res.get("retry_after", 0))
+                every = LIVE_EVERY_S
+                if reset_at:
+                    every = LIMITED_EVERY_S
+                    if res.get("probe_ok") and _claude_limit_lifted(signals, res.get("windows")):
+                        # CPAMC's headers predate the reset; the fresh probe is the authority.
+                        log.event("cpamc.limit_lifted_early", provider=provider)
+                        res["early_reset_of"], res["quota_reset_at"] = reset_at, 0.0
+                        every = LIVE_EVERY_S
+                self._next_live_at[idx] = completed_at + max(every, res.get("retry_after", 0))
+                for key in ("early_reset_of", "quota_reset_at"):
+                    if key in live.get(idx, {}):
+                        res.setdefault(key, live[idx][key])
                 if res.get("probe_ok") and res.get("windows"):
                     res["checked_at"] = completed_at
                 else:

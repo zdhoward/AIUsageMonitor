@@ -2,7 +2,8 @@
 
 - The owner missed resets because the tile countdowns and the burn pile showed a later reset than the real one. Cause: accounts whose percentage was cached were left out of `z` and out of the burn pile. The soonest-resetting account was often the cached one, for example a Claude account over its limit whose header utilization was above 1.0, which was rejected as an invalid reading.
 - Fixed: `z` now uses every account's future deadline. The burn pile lists cached accounts in muted color. Over-limit Claude readings count as 0% left and stay current. Failed and incomplete quota probes are logged (`cpamc.probe_status`, `cpamc.probe_incomplete`). This reverses the Dec 4 choice to exclude cached readings from reset notices.
-- Not fixed: while a rejected Claude account waits for its reported reset, an earlier reset (a banked reset spent, or a provider-wide reset) is not seen until that deadline. Account numbers follow CPAMC's auth index order.
+- Early resets: a rejected Claude account is now rechecked every 15 minutes until its reported reset. A recheck that shows quota again clears the limit (`cpamc.limit_lifted_early` in the log), so a spent banked reset or a provider-wide reset shows within 15 minutes.
+- Account numbers follow CPAMC's auth index order, which is stable while the same accounts stay signed in.
 
 # Claude Proxy quota recovery (2026-12-04)
 

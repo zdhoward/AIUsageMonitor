@@ -128,8 +128,11 @@ Unknown routes return 404, except POST requests with serial disabled return 409 
 number of active accounts with a reported rate limit (`accounts`) and the
 earliest scheduled retry among them (`next_retry_at`, Unix seconds).
 For Claude, when CPAMC's Anthropic headers show a rejected quota and a future
-reset for the rejected window, the monitor defers that account until the reset.
-If both windows are rejected, it waits for the later reset. An explicit longer
+reset for the rejected window, the monitor reports that account until the reset.
+If both windows are rejected, it uses the later reset. Until then it rechecks the
+account every 15 minutes instead of every 5. If a recheck shows quota in every
+rejected window (an early reset), the limit is cleared and normal polling
+resumes, even while CPAMC's older headers still say rejected. An explicit longer
 `Retry-After` from the quota endpoint still applies. The object contains no
 account identifiers and is empty when no accounts have a reported rate limit.
 For Claude accounts with complete Anthropic quota headers, a confirmed active

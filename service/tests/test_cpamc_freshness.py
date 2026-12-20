@@ -153,7 +153,9 @@ class QuotaFreshnessTests(unittest.TestCase):
                 self.assertEqual(self.src.quota_rate_limits(), {
                     'claude': {'accounts': 1, 'next_retry_at': NOW+7200},
                 })
-            self.assertEqual([call.args[0]['auth_index'] for call in probe.call_args_list], ['healthy'] * 3)
+            # The limited account is still rechecked on the slow pace to catch an early reset.
+            self.assertEqual([call.args[0]['auth_index'] for call in probe.call_args_list],
+                             ['limited', 'healthy'] * 3)
             self.assertEqual(self.poll(NOW+7200)['qs'], 0)
             self.assertEqual(probe.call_args.args[0]['auth_index'], 'limited')
             self.assertEqual(self.src.quota_rate_limits(), {})
@@ -168,10 +170,10 @@ class QuotaFreshnessTests(unittest.TestCase):
         with patch.object(self.src, '_live_one', return_value={'windows': self.windows, 'probe_ok': True}) as probe:
             self.poll(NOW)
             self.assertEqual(self.src.quota_rate_limits()['claude']['next_retry_at'], NOW+1200)
-            probe.assert_not_called()
+            self.assertEqual(probe.call_count, 1)  # startup check; still limited
             signals[prefix + 'Status'] = 'allowed'
             self.assertEqual(self.poll(NOW+5)['qs'], 0)
-            probe.assert_called_once()
+            self.assertEqual(probe.call_count, 2)
             self.assertEqual(self.src.quota_rate_limits(), {})
 
     def test_confirmed_claude_quota_is_current_until_its_reset(self):
@@ -196,9 +198,9 @@ class QuotaFreshnessTests(unittest.TestCase):
                     group = self.poll(reset-1)['g'][0]
                     self.assertEqual(group['st'], 0)
                     self.assertEqual([w['r'] for w in group['p'][0]['w']], [0, 34 if limit == '5h' else 0])
-                    probe.assert_not_called()
+                    self.assertEqual(probe.call_count, 1)  # a failed recheck keeps the confirmed limit
                     self.assertEqual(self.poll(reset)['g'][0]['st'], 1)
-                    probe.assert_called_once()
+                    self.assertEqual(probe.call_count, 2)
 
     def test_cached_account_sooner_reset_sets_countdown(self):
         self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
@@ -235,7 +237,41 @@ class QuotaFreshnessTests(unittest.TestCase):
             self.assertEqual((group['st'], group['qc']), (0, 1))
             self.assertEqual([(w['r'], w['z']) for w in group['p'][0]['w']],
                              [(0, NOW+7200), (0, NOW+7200)])
-            probe.assert_not_called()
+            probe.assert_called_once()
+
+    def test_rejected_claude_rechecks_slowly_and_sees_early_reset(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        prefix = 'Anthropic-Ratelimit-Unified-'
+        signals = {
+            prefix + 'Status': 'rejected',
+            prefix + '5h-Status': 'allowed', prefix + '5h-Reset': str(int(NOW+600)),
+            prefix + '5h-Utilization': '0.2',
+            prefix + '7d-Status': 'rejected', prefix + '7d-Reset': str(int(NOW+86400)),
+            prefix + '7d-Utilization': '1',
+        }
+        self.accounts[:] = [{'auth_index': 'limited', 'provider': 'claude', 'quota': {'signals': signals}}]
+
+        def windows(weekly_left, weekly_reset):
+            return {'windows': [
+                {'pool': 'main', 'label': '5h', 'rem': 90, 'reset': NOW+18000, 'len': 18000},
+                {'pool': 'main', 'label': '7d', 'rem': weekly_left, 'reset': weekly_reset, 'len': 604800},
+            ], 'probe_ok': True}
+
+        still_limited, reset_early = windows(0, NOW+86400), windows(100, NOW+605700)
+        with patch.object(self.src, '_live_one', side_effect=[still_limited, reset_early, reset_early]) as probe:
+            self.poll(NOW)
+            self.poll(NOW+899)
+            self.assertEqual(probe.call_count, 1)
+            self.assertEqual(self.src.quota_rate_limits()['claude']['next_retry_at'], NOW+86400)
+            # CPAMC's headers still say rejected; the fresh probe shows the early reset.
+            weekly = self.poll(NOW+900)['g'][0]['p'][0]['w'][1]
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual((weekly['r'], weekly['z']), (100, NOW+605700))
+            self.assertEqual(self.src.quota_rate_limits(), {})
+            self.poll(NOW+1199)
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(self.poll(NOW+1200)['qs'], 0)  # back on the normal pace
+            self.assertEqual(probe.call_count, 3)
 
     def test_startup_unknown_is_not_zero_age(self):
         self.src._live_one = lambda *a: {'windows': None}
