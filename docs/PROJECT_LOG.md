@@ -1,5 +1,11 @@
 # Project log
 
+## 2026-12-19: Proxy countdowns show the soonest real reset
+
+- The owner missed resets because tile countdowns and the burn pile showed a later reset. Accounts with cached percentages were excluded from `z` and from reset notices, and the soonest-resetting account was often cached. One trigger was an over-limit Claude reading (utilization above 1.0) rejected as invalid; silent probe failures were another.
+- `z` now covers every account's future reset, cached accounts appear muted in the burn pile, over-limit Claude counts as 0% left, and failed or incomplete probes are logged. Rejected Claude accounts are rechecked every 15 minutes, and a recheck that shows quota clears the limit early. This reverses the Dec 4 exclusion of cached readings from reset notices.
+- 54 focused service tests pass; the new regressions fail on the previous code. Built and flashed the personal profile (firmware 1.16.0), restarted the service, and matched every displayed countdown to the live provider resets. Commits `19c578e` and `fc1590d`.
+
 ## 2026-12-04: Keep live Proxy quota usable during account failures
 
 - Reproduced stale Claude readings caused by upstream quota access failures, with Codex and COM6 still healthy. Cached exhausted accounts diluted the live total and could contribute reset notices.

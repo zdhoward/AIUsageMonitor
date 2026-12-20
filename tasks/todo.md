@@ -1,5 +1,12 @@
 # Catchup ledger (2026-11-13)
 
+## Proxy reset countdowns show a later reset (2026-12-19)
+- [x] Trace the missed resets: cached accounts were left out of the window reset (`z`) and the burn pile, and over-limit Claude readings (utilization above 1.0) were discarded as invalid.
+- [x] Use every account's future reset for `z`, list cached accounts muted in the burn pile, count over-limit Claude as 0% left, and log failed probes. Regression tests fail on the old code and pass now.
+- [x] Recheck rejected Claude accounts every 15 minutes so an early reset clears the limit before the reported deadline.
+- [x] Built and flashed the personal profile, restarted the service, and matched every countdown on the display to the live provider resets. A fed frame with a cached account showed its muted burn pile row.
+- [ ] Observe a live early clear (`cpamc.limit_lifted_early`) the next time a Claude account is rejected; so far only tests exercise it.
+
 ## Claude quota goes stale overnight (2026-12-04)
 - [x] Capture the live failure and trace each Claude account through the retry and reset paths. Two accounts could return quota, one had an invalid refresh token, and one returned HTTP 429 on the standard quota endpoint.
 - [x] Reproduce the stale aggregate at the source boundary and use current accounts for the live totals. The replay went from 19% to the current 75%. Four focused checks passed, including recovery and a cached-only window.

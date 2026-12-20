@@ -4,6 +4,9 @@
 - Fixed: `z` now uses every account's future deadline. The burn pile lists cached accounts in muted color. Over-limit Claude readings count as 0% left and stay current. Failed and incomplete quota probes are logged (`cpamc.probe_status`, `cpamc.probe_incomplete`). This reverses the Dec 4 choice to exclude cached readings from reset notices.
 - Early resets: a rejected Claude account is now rechecked every 15 minutes until its reported reset. A recheck that shows quota again clears the limit (`cpamc.limit_lifted_early` in the log), so a spent banked reset or a provider-wide reset shows within 15 minutes.
 - Account numbers follow CPAMC's auth index order, which is stable while the same accounts stay signed in.
+- Current state: `main` at `fc1590d` (service) on top of `19c578e` (service and firmware), pushed. Firmware 1.16.0 built from `profiles/my.json` and flashed to COM6; the scheduled service runs the new code.
+- Validation: 54 focused service tests pass (`test_cpamc_freshness`, `test_cpamc_callback_bridge`, the Proxy classes in `test_service`). New regressions fail on the previous code. Live: every tile countdown matched the provider resets to the minute; a fed frame with a cached Claude account kept its burn pile row, drawn muted.
+- Remaining: the early-clear path has only been exercised by tests. The next time a Claude account is rejected, check `logs/aimon.log` for `cpamc.limit_lifted_early` after a banked reset, and that the tile countdown follows. No blocker.
 
 # Claude Proxy quota recovery (2026-12-04)
 
