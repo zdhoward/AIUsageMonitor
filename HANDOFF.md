@@ -1,3 +1,9 @@
+# Proxy reset countdowns (2026-12-19)
+
+- The owner missed resets because the tile countdowns and the burn pile showed a later reset than the real one. Cause: accounts whose percentage was cached were left out of `z` and out of the burn pile. The soonest-resetting account was often the cached one, for example a Claude account over its limit whose header utilization was above 1.0, which was rejected as an invalid reading.
+- Fixed: `z` now uses every account's future deadline. The burn pile lists cached accounts in muted color. Over-limit Claude readings count as 0% left and stay current. Failed and incomplete quota probes are logged (`cpamc.probe_status`, `cpamc.probe_incomplete`). This reverses the Dec 4 choice to exclude cached readings from reset notices.
+- Not fixed: while a rejected Claude account waits for its reported reset, an earlier reset (a banked reset spent, or a provider-wide reset) is not seen until that deadline. Account numbers follow CPAMC's auth index order.
+
 # Claude Proxy quota recovery (2026-12-04)
 
 - The scheduled service and the ESP32 were updated from `my-setup`. This morning the USB link and Codex quota were current while the Claude group held readings almost 24 hours old. Anthropic returned HTTP 429, and CPAMC reported an invalid refresh token for one account during diagnosis.

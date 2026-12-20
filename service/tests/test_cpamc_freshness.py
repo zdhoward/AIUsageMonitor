@@ -114,7 +114,8 @@ class QuotaFreshnessTests(unittest.TestCase):
             line = self.poll(NOW+366)
             group = line['g'][0]
             for window in group['p'][0]['w']:
-                self.assertEqual((window['r'], window['z']), (75, NOW+7200))
+                # r prefers current readings; z keeps the cached accounts' sooner reset.
+                self.assertEqual((window['r'], window['z']), (75, NOW+3600))
                 self.assertEqual(window['q'], [[0, NOW+3600], [75, NOW+7200],
                                                [0, NOW+3600], [0, NOW+3600]])
             self.assertEqual((line['qs'], group['qc'], group['qf']), (1, 1, 0b0010))
@@ -198,6 +199,43 @@ class QuotaFreshnessTests(unittest.TestCase):
                     probe.assert_not_called()
                     self.assertEqual(self.poll(reset)['g'][0]['st'], 1)
                     probe.assert_called_once()
+
+    def test_cached_account_sooner_reset_sets_countdown(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        self.accounts[:] = [{'auth_index': index, 'provider': 'claude'} for index in ('soon', 'late')]
+
+        def windows(reset):
+            return [{'pool': 'main', 'label': '5h', 'rem': 40, 'reset': reset, 'len': 18000},
+                    {'pool': 'main', 'label': '7d', 'rem': 60, 'reset': reset, 'len': 604800}]
+
+        self.src._live_one = lambda account, _: {
+            'windows': windows(NOW+3600 if account['auth_index'] == 'soon' else NOW+9000), 'probe_ok': True}
+        self.poll(NOW)
+        self.src._live_one = lambda account, _: (
+            {'windows': None} if account['auth_index'] == 'soon'
+            else {'windows': windows(NOW+9000), 'probe_ok': True})
+        group = self.poll(NOW+305)['g'][0]
+        self.assertEqual(group['qf'], 0b01)  # accounts sort by auth_index: late, soon
+        for window in group['p'][0]['w']:
+            self.assertEqual(window['z'], NOW+3600)
+
+    def test_claude_over_limit_utilization_stays_current(self):
+        self.src.profiles = {'claude': cpamc.load_profiles()['claude']}
+        prefix = 'Anthropic-Ratelimit-Unified-'
+        signals = {
+            prefix + 'Status': 'rejected',
+            prefix + '5h-Status': 'allowed', prefix + '5h-Reset': str(int(NOW-60)),
+            prefix + '5h-Utilization': '0',
+            prefix + '7d-Status': 'rejected', prefix + '7d-Reset': str(int(NOW+7200)),
+            prefix + '7d-Utilization': '1.07',
+        }
+        self.accounts[:] = [{'auth_index': 'over', 'provider': 'claude', 'quota': {'signals': signals}}]
+        with patch.object(self.src, '_live_one', return_value={'windows': None}) as probe:
+            group = self.poll(NOW)['g'][0]
+            self.assertEqual((group['st'], group['qc']), (0, 1))
+            self.assertEqual([(w['r'], w['z']) for w in group['p'][0]['w']],
+                             [(0, NOW+7200), (0, NOW+7200)])
+            probe.assert_not_called()
 
     def test_startup_unknown_is_not_zero_age(self):
         self.src._live_one = lambda *a: {'windows': None}

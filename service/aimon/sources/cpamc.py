@@ -242,13 +242,18 @@ def _confirmed_claude_windows(account: dict, now: float) -> list[dict]:
         windows = header_windows("claude", signals)
     except (TypeError, ValueError, OverflowError, OSError):
         return []
-    if len(windows) != 2 or any(not 0 <= w["rem"] <= 100 for w in windows):
+    if len(windows) != 2:
         return []
     short, weekly = windows
     for window in windows:
         status = signals.get(f"anthropic-ratelimit-unified-{window['label']}-status")
         if status == "rejected" and math.isfinite(window["reset"]) and window["reset"] > now:
             window["rem"] = 0.0
+        # A limited window can report utilization above 1.0; that is 0% left, not
+        # an invalid reading that drops the account out of current quota.
+        if not math.isfinite(window["rem"]) or window["rem"] > 100:
+            return []
+        window["rem"] = max(0.0, window["rem"])
     if not math.isfinite(weekly["reset"]) or weekly["reset"] <= now:
         return []
     if weekly["rem"] == 0:
@@ -354,7 +359,10 @@ def pool_groups(accounts: list[dict], live: dict, profiles: dict, now: float) ->
                 # Retain the last displayable aggregate when this window has no current data.
                 hits = current_hits or cached
                 rems = [hit["rem"] for hit in hits if hit["rem"] is not None]
-                resets = [hit["reset"] for hit in hits if hit["reset"] > now]
+                # A reported deadline stays true until it passes, even when the
+                # percentage beside it is cached. Never let a current account's
+                # later reset hide a cached account's sooner one.
+                resets = [hit["reset"] for hit in current_hits + cached if hit["reset"] > now]
                 texts = [hit["text"] for hit in hits if hit.get("text")]
                 r = _pct(sum(rems) / len(rems)) if rems else -1
                 win = {"l": lab, "r": r, "z": int(min(resets)) if resets else 0}
@@ -502,8 +510,10 @@ class CpamcSource:
                          retry_s=round(max(LIVE_EVERY_S, retry_after)))
                 return {"windows": None, "retry_after": retry_after}
             if status in (401, 403):
+                log.warn("cpamc.probe_status", provider=acc.get("provider"), status=status)
                 return {"windows": None, "auth_failed": True}
             if status != 200:
+                log.warn("cpamc.probe_status", provider=acc.get("provider"), status=status)
                 continue
             body = out.get("body")
             try:
@@ -528,6 +538,7 @@ class CpamcSource:
                         if expiry is not None:
                             res["rx"] = expiry
                 return res
+            log.warn("cpamc.probe_incomplete", provider=acc.get("provider"))
         return {"windows": None}
 
     def poll_once(self) -> None:

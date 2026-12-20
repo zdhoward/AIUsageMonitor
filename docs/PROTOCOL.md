@@ -186,10 +186,12 @@ Each window may include `q`, an array of `[remaining, reset_epoch]` pairs in the
 
 `qc` is the number of accounts with current quota in a group. `qf` is a bitmask in
 `q` order, with bit 0 for account 1, and is present for up to eight accounts.
-Cached sectors use muted colors. Each window uses current accounts for `r` and
-`z` when available and adds `st: 1` when the aggregate uses cached readings only.
-Cached readings do not generate quota reset notices. Older firmware ignores
-`qc`, `qf`, and window-level `st`.
+Cached sectors use muted colors. Each window uses current accounts for `r` when
+available and adds `st: 1` when the percentage uses cached readings only. `z` is
+the earliest future reset across all accounts, cached or current: a reported
+deadline stays true until it passes, so a cached account's sooner reset is never
+hidden. Cached accounts still generate reset notices, drawn muted. Older firmware
+ignores `qc`, `qf`, and window-level `st`.
 
 A group may include `rc`, an array of banked manual limit resets per account in the same order as `q` (`-1` unknown, at most eight). The service fills it from a profile's `reset_credits` path (Codex: `rate_limit_reset_credits.available_count`). `wham/usage` reports counts only. On the `proxy` line (`g[].rx`), the service adds the soonest expiry per account as epoch seconds (`0` unknown), read from Codex `wham/rate-limit-reset-credits`. Older firmware ignores it.
 

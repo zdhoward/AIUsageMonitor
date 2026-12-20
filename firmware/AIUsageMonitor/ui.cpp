@@ -955,6 +955,7 @@ struct ProxyMsg {
   int8_t left;   // remaining percent
   char who[12];
   uint32_t exp;  // manual resets: soonest expiry epoch, 0 unknown
+  bool cached;   // percentage is from an older reading; the deadline is still real
 };
 
 // Keeps the `cap` soonest notices in `out`; `total` counts all of them.
@@ -974,19 +975,20 @@ static int collectProxyMsgs(uint32_t epoch, ProxyMsg* out, int cap, int& total) 
   const ProxyData& p = gProxy;
   for (uint8_t gi = 0; gi < p.ng; ++gi) {
     const ProxyGroup& gr = p.g[gi];
-    if (!gr.currentQuotaCount) continue;
     for (uint8_t pi = 0; pi < gr.np; ++pi) {
       const ProxyPool& pool = gr.p[pi];
       if (!pool.nw) continue;
       const ProxyWin& w = pool.w[pool.nw - 1];  // longest window = full reset
-      if (w.stale || eqNoCase(w.l, "5h")) continue;
+      if (eqNoCase(w.l, "5h")) continue;
       const int count = w.nq ? w.nq : 1;
       for (int ai = 0; ai < count; ++ai) {
-        if (w.nq && !(gr.currentQuotaMask & (1 << ai))) continue;
+        // A cached reading keeps its notice: the reported deadline does not go
+        // stale, and hiding it is how a soon reset gets missed. It draws muted.
+        const bool cached = w.nq ? !(gr.currentQuotaMask & (1 << ai)) : w.stale;
         const int left = w.nq ? w.q[ai] : w.r;
         const uint32_t z = w.nq ? w.qz[ai] : w.z;
         if (left <= 0 || !z || z <= epoch || z - epoch > MSG_USE_SOON_S) continue;
-        ProxyMsg m{(int32_t)(z - epoch), (int8_t)left, {}};
+        ProxyMsg m{(int32_t)(z - epoch), (int8_t)left, {}, 0, cached};
         const char* base = gr.np > 1 ? pool.l : gr.n;
         if (count > 1) snprintf(m.who, sizeof m.who, "%.8s%d", base, ai + 1);
         else strlcpy(m.who, base, sizeof m.who);
@@ -1087,7 +1089,7 @@ static void drawProxyMessages(uint32_t epoch, int x, int y, int w, int h) {
     char pct[8], d[12];
     fmtDurShort(d, sizeof d, msgs[i].secs);
     snprintf(pct, sizeof pct, "%d%%", msgs[i].left);
-    row(msgs[i].who, d, pct, C_GREEN);
+    row(msgs[i].who, d, pct, msgs[i].cached ? C_MUTED : C_GREEN);
   }
   char b[16];
   if (shown < n) {
